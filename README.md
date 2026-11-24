@@ -37,6 +37,6 @@ Cron skips the run if the Mac is asleep at that time.
 |---|---|---|
 | `LOOKBACK_HOURS` | 48 | How far back to look for videos (duplicates are prevented by `state.json`) |
 | `MAX_VIDEOS` | 20 | Most videos summarized per run. Any extra wait for the next run |
-| `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | gemini-2.5-flash / gemini-2.5-flash-lite | Change these if Google retires a model |
+| `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | gemini-3.5-flash-lite / gemini-2.5-flash | Main model, and the backup used if the main one fails or doesn't exist |
 | `MAIL_TO` | set in the workflow: benvenutiluca@icloud.com | Who receives the email |
 | `LONG_MINUTES` | 60 | Videos longer than this are only listed |

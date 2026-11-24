@@ -34,8 +34,8 @@ MAX_VIDEOS = int(os.getenv("MAX_VIDEOS", "20"))          # quota guard; extras w
 LONG_MINUTES = int(os.getenv("LONG_MINUTES", "60"))      # longer videos are listed, not summarized
 MAX_ATTEMPTS = 3                                         # runs per video before giving up
 PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minute
-MODELS = [m for m in (os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-                      os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite")) if m]
+MODELS = [m for m in (os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+                      os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")) if m]
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
 PROMPT = (
     "Summarize this video in ENGLISH (even if it is spoken in Italian) in about 2,000 characters, "
@@ -162,6 +162,7 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
                 )
                 text = (r.text or "").strip()
                 if len(text) >= 300:
+                    print(f"  done with {model}")
                     return text, None
                 last = f"{model}: empty/short response"
                 break                                       # try next model
@@ -170,7 +171,7 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
                 if e.code == 429:                           # rate limit -> wait, retry
                     time.sleep(65)
                     continue
-                if e.code == 404:                           # model name retired -> next model
+                if e.code in (400, 404):                    # unknown model / rejected -> try next model
                     break
                 return None, last                           # private/removed/too long
             except errors.ServerError as e:                 # 5xx overloaded

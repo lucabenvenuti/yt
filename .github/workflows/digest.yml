@@ -1,15 +1,23 @@
 name: YouTube digest
+# Cron is in UTC, so each step has a winter and a summer entry; the script skips the wrong one.
+#   prepare at 06:00 Berlin : 05:00 UTC (winter) / 04:00 UTC (summer)
+#   send    at 08:00 Berlin : the job starts ~25 min early and waits until exactly 08:00
 on:
   schedule:
-    - cron: "15 7 * * *"   # 07:15 UTC = 08:15 Berlin (winter) / 09:15 (summer). GitHub may start it a bit late.
-  workflow_dispatch:
+    - cron: "0 4 * * *"    # prepare (summer)
+    - cron: "0 5 * * *"    # prepare (winter)
+    - cron: "35 5 * * *"   # send    (summer)
+    - cron: "35 6 * * *"   # send    (winter)
+  workflow_dispatch:       # manual run: prepare (if needed) and send immediately
 permissions:
   contents: write
 concurrency: digest        # never two runs at once (protects state.json)
+env:
+  MAIL_TO: benvenutiluca@icloud.com
 jobs:
   digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,15 +25,24 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python -u digest.py   # -u: show progress live in the log
+      - name: Run
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$SCHEDULE" in
+            "0 4 * * *"|"0 5 * * *") python -u digest.py prepare --not-before 05:30 ;;
+            "35 5 * * *"|"35 6 * * *") python -u digest.py send --at 08:00 ;;
+            *) python -u digest.py ;;
+          esac
       - name: Save state and digest
         if: always()
         run: |
           git config user.name digest-bot
           git config user.email digest-bot@users.noreply.github.com
           git add state.json digests || true
-          git diff --cached --quiet || (git commit -m "digest $(date +%F)" && git push)
+          git diff --cached --quiet && exit 0
+          git commit -m "digest $(date +%F) ${{ github.event.schedule || 'manual' }}"
+          git pull --rebase -X theirs origin main && git push

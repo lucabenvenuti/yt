@@ -1,6 +1,8 @@
 # yt-digest
 
-Every morning: find new long-form videos from `channels.txt` → Gemini watches each one and summarizes it in English → email + `digests/YYYY-MM-DD.md`.
+Every morning at 06:00 (Berlin): find new long-form videos from `channels.txt` → Gemini summarizes each one in English → saved as `digests/YYYY-MM-DD.html` + `.md`.
+At exactly 08:00 the HTML email goes to `MAIL_TO`. Videos longer than 60 minutes are listed with their link, not summarized.
+A manual **Run workflow** prepares (if needed) and sends immediately.
 
 No transcripts, yt-dlp, cookies, Whisper or YouTube API key.
 
@@ -22,9 +24,10 @@ cp .env.example .env    # fill in the 3 values
 .venv/bin/python digest.py             # full run
 ```
 
-To run it daily at 09:00, run `crontab -e` and add this line (replace the path):
+To prepare at 06:00 and send at 08:00 daily, run `crontab -e` and add this line (replace the path):
 ```
-0 9 * * * cd /path/to/yt-digest && .venv/bin/python digest.py >> digest.log 2>&1
+0 6 * * * cd /path/to/yt-digest && .venv/bin/python digest.py prepare >> digest.log 2>&1
+55 7 * * * cd /path/to/yt-digest && .venv/bin/python digest.py send --at 08:00 >> digest.log 2>&1
 ```
 Cron skips the run if the Mac is asleep at that time.
 
@@ -35,4 +38,5 @@ Cron skips the run if the Mac is asleep at that time.
 | `LOOKBACK_HOURS` | 48 | How far back to look for videos (duplicates are prevented by `state.json`) |
 | `MAX_VIDEOS` | 20 | Most videos summarized per run. Any extra wait for the next run |
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | gemini-2.5-flash / gemini-2.5-flash-lite | Change these if Google retires a model |
-| `MAIL_TO` | `GMAIL_USER` | Who receives the email |
+| `MAIL_TO` | set in the workflow: benvenutiluca@icloud.com | Who receives the email |
+| `LONG_MINUTES` | 60 | Videos longer than this are only listed |

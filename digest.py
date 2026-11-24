@@ -82,7 +82,7 @@ def channel_videos(channel_id: str) -> list[dict]:
     # UULF = long-form uploads only: no Shorts, no livestreams. All 15 latest entries are used.
     try:
         return parse_feed(http_get(f"https://www.youtube.com/feeds/videos.xml?playlist_id=UULF{channel_id[2:]}"))
-    except Exception as e:
+    except urllib.error.HTTPError as e:  # e.g. 404 for this playlist; network errors propagate
         print(f"  UULF feed failed for {channel_id} ({e}); using full channel feed")
     videos = parse_feed(http_get(f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"))
     return [v for v in videos if not is_short(v["id"])]
@@ -157,6 +157,14 @@ def main() -> int:
     cutoff = now - timedelta(hours=LOOKBACK_HOURS)
 
     channels = read_channels()
+    try:  # preflight: fail fast with a clear message if YouTube is unreachable
+        urllib.request.urlopen(urllib.request.Request("https://www.youtube.com/feeds/videos.xml?channel_id="
+                                                      + channels[0], headers=UA), timeout=15).close()
+    except urllib.error.HTTPError:
+        pass  # server answered, so it is reachable
+    except Exception as e:
+        print(f"Cannot reach youtube.com ({e}). Check /etc/hosts, VPN, proxy or content blockers.")
+        return 1
     found, problems = {}, []
     for ch in channels:
         try:

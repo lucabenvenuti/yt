@@ -1,0 +1,45 @@
+# One channel per line: URL or channel ID. Text after # is ignored.
+# Lines starting with # are disabled.
+
+https://www.youtube.com/channel/UCqNkn5PNeSqbQTAR5RP-L-Q  # (new, not in old app)
+https://www.youtube.com/channel/UCU-Codt5LK5gnVZRq-RZe0Q  # (new, not in old app)
+https://www.youtube.com/channel/UCWOA1ZGywLbqmigxE4Qlvuw  # (new, not in old app)
+https://www.youtube.com/channel/UCDv9DcZo94pmzokERnV5nIQ  # (new, not in old app)
+https://www.youtube.com/channel/UCw3fku0sH3qA3c3pZeJwdAw  # (new, not in old app)
+https://www.youtube.com/channel/UCby98j8XsERQGbtM3tVzuAQ  # (new, not in old app)
+https://www.youtube.com/channel/UCcmf5mgpn84eiCPHlm0HRlA  # Franchino Er Criminale
+https://www.youtube.com/channel/UCZM5aON36Iw0o0ngTaQSWVA  # Will Media
+https://www.youtube.com/channel/UC9pjLoZGrwLu9KqKw9znE1A  # Pratt
+https://www.youtube.com/channel/UC7pr_dQxm2Ns2KlzRSx5FZA  # SandRhoman History
+https://www.youtube.com/channel/UCYhJxmRknd1gLZa1dxjm4Hw  # Illumina Show
+https://www.youtube.com/channel/UC8MX9ECowgDMTOnFTE8EUJw  # HistoryMarche
+https://www.youtube.com/channel/UCuApobilcYeWdlbhdp746RA  # What are we eating today?
+https://www.youtube.com/channel/UCMmaBzfCCwZ2KqaBJjkj0fw  # Kings and Generals
+https://www.youtube.com/channel/UClvlYh79P6GKOzgfgISrBHg  # Chris Galbiati
+https://www.youtube.com/channel/UCiGp4I5ehgrCF8cKlXvvX2w  # Francesco Zini
+https://www.youtube.com/channel/UC9w_-HRrQwkyWlbI2mTedxQ  # Frank Vlog
+https://www.youtube.com/channel/UCLYbP4QpYiwcnIqm_cgAtJg  # Giulia Crossbow
+https://www.youtube.com/channel/UCwqY9GjXBdSYeUZiinbFXyQ  # Wizards and Warriors
+https://www.youtube.com/channel/UC1Qm-YEYyAAQYXgI_vsIqCw  # Mocho
+https://www.youtube.com/channel/UCJ_2hNMxOzNjviJBiLWHMqg  # Dami Lee
+https://www.youtube.com/channel/UCZ4AMrDcNrfy3X6nsU8-rPg  # Economics Explained
+https://www.youtube.com/channel/UCkCGANrihzExmu9QiqZpPlQ  # How Money Works
+https://www.youtube.com/channel/UC-0kjvCj9Z_pL_yH648Uq7w  # Iron Snail
+https://www.youtube.com/channel/UCLpGbBGYr9yCGbSwDEFvrMQ  # Signor Franz
+https://www.youtube.com/channel/UCWIkgZzXznmBgU9uQsvjZAQ  # Francesco Costa
+https://www.youtube.com/channel/UCt_NLJ4McJlCyYM-dSPRo7Q  # Lost le Blanc
+https://www.youtube.com/channel/UC3c_mdHnDKOAkddUyjdvIxg  # Baixu
+https://www.youtube.com/channel/UCbn5xzRrAOY9DWJlbyPBsvg  # JoelEmilia
+https://www.youtube.com/channel/UCeUJFQ0D9qs6aVNyUt9fkeQ  # ArmchairHistorian
+https://www.youtube.com/channel/UC7dR3zb454qbmuzTR2_ABhQ  # ReynardLowell
+https://www.youtube.com/channel/UCnjhet_jt-oijILXoOzCZjg  # NickLewis
+https://www.youtube.com/channel/UCh6uYkXWWwSh7shkCAfj7FQ  # Gabrielevagnato
+https://www.youtube.com/channel/UCdG5p24FH9cmpjQZeFsLpBg  # Good News
+https://www.youtube.com/channel/UCAuUUnT6oDeKwE6v1NGQxug  # TED
+https://www.youtube.com/channel/UCehBVAPy-bxmnbNARF-_tvA  # MorePerfectUnion
+https://www.youtube.com/channel/UCsooa4yRKGN_zEE8iknghZA  # TedEd
+https://www.youtube.com/channel/UCqit4NtRDfdEHKX_zgmAwrg  # MorningBrew
+https://www.youtube.com/channel/UCS5PaGnSnFUnrjSc80XRnqw  # MarcelloAscani
+https://www.youtube.com/channel/UCFCEuCsyWP0YkP3CZ3Mr01Q  # PlainBagel
+https://www.youtube.com/channel/UCZ7keJV8Gj-6UbGgkOKs4uw  # FinancialHistorian
+https://www.youtube.com/channel/UC5tyWsPAMgdLxHS7evIzY9A  # (new, not in old app)

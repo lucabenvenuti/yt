@@ -143,12 +143,16 @@ def read_channels() -> list[str]:
 
 
 # ---------- summarization ----------
+EXHAUSTED: set[str] = set()                                 # models whose daily quota ran out this run
+
 def summarize(client, vid: str) -> tuple[str | None, str | None]:
     """Returns (summary, error). Never raises."""
     from google.genai import errors, types
 
     last = "unknown error"
     for model in MODELS:
+        if model in EXHAUSTED:
+            continue
         for attempt in range(3):
             try:
                 r = client.models.generate_content(
@@ -168,8 +172,11 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
                 break                                       # try next model
             except errors.ClientError as e:                 # 4xx
                 last = f"{model}: {e.code} {e.message}"
-                if e.code == 429:                           # rate limit -> wait, retry
-                    time.sleep(65)
+                if e.code == 429:
+                    if "day" in str(e.message).lower():     # daily quota used up -> skip model for this run
+                        EXHAUSTED.add(model)
+                        break
+                    time.sleep(65)                          # per-minute limit -> wait, retry
                     continue
                 if e.code in (400, 404):                    # unknown model / rejected -> try next model
                     break
@@ -191,50 +198,68 @@ def fmt_duration(sec: int | None) -> str:
     return f"{h} h {m:02d} min" if h else f"{m} min"
 
 
+# Inline styles: email apps (Gmail, iCloud, Outlook) often ignore <style> blocks.
+ST = {
+    "body": "margin:0;padding:0;background:#f3f4f6;",
+    "wrap": "max-width:700px;margin:0 auto;padding:20px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#1f2937;",
+    "h1": "font-size:26px;margin:0 0 2px;color:#111827;",
+    "sub": "color:#6b7280;margin:0 0 18px;font-size:14px;",
+    "box": "background:#ffffff;border-radius:12px;padding:16px 20px;margin:0 0 16px;border:1px solid #e5e7eb;",
+    "h3": "margin:0 0 8px;font-size:17px;color:#111827;",
+    "ch": "color:#dc2626;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;",
+    "h2": "font-size:19px;line-height:1.3;margin:4px 0;",
+    "h2a": "color:#111827;text-decoration:none;",
+    "meta": "color:#6b7280;font-size:13px;margin:0 0 10px;",
+    "thumb": "float:right;width:150px;max-width:40%;margin:0 0 8px 14px;border-radius:8px;border:0;",
+    "thesis": "font-weight:600;font-size:16px;margin:0 0 8px;color:#111827;",
+    "p": "margin:0 0 8px;",
+    "ul": "padding-left:20px;margin:6px 0 8px;",
+    "li": "margin:0 0 5px;",
+    "a": "color:#2563eb;",
+    "muted": "color:#6b7280;font-size:13px;",
+    "toca": "color:#1f2937;text-decoration:none;",
+}
+
+
 def inline(s: str) -> str:
     s = html.escape(s, quote=False)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
-    return re.sub(r"(https?://[^\s<)]+)", r'<a href="\1">\1</a>', s)
+    s = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])", r"<i>\1</i>", s)
+    return re.sub(r"(https?://[^\s<)]+)", rf'<a style="{ST["a"]}" href="\1">\1</a>', s)
 
 
 def md_to_html(md: str) -> str:
-    """Small Markdown subset: paragraphs, (nested) bullets, **bold**, links, #headings."""
+    """Markdown subset -> HTML with inline styles: paragraphs, (nested) bullets, bold, italic, links, headings."""
     out, levels = [], []
     for line in md.splitlines():
-        if not line.strip():
+        if not line.strip() or re.fullmatch(r"\s*([-*_])\1{2,}\s*", line):
             continue
-        m = re.match(r"(\s*)(?:[-*•]|\d+\.)\s+(.*)", line)
+        m = re.match(r"(\s*)(?:[-*•+]|\d+[.)])\s+(.*)", line)
         if m:
             ind = len(m.group(1).expandtabs(4))
             while levels and levels[-1] > ind:
                 out.append("</ul>"); levels.pop()
             if not levels or levels[-1] < ind:
-                out.append("<ul>"); levels.append(ind)
-            out.append(f"<li>{inline(m.group(2))}</li>")
+                out.append(f'<ul style="{ST["ul"]}">'); levels.append(ind)
+            out.append(f'<li style="{ST["li"]}">{inline(m.group(2))}</li>')
             continue
         while levels:
             out.append("</ul>"); levels.pop()
         h = re.match(r"#{1,6}\s+(.*)", line)
-        out.append(f"<h4>{inline(h.group(1))}</h4>" if h else f"<p>{inline(line.strip())}</p>")
+        out.append(f'<p style="{ST["p"]}"><b>{inline(h.group(1))}</b></p>' if h
+                   else f'<p style="{ST["p"]}">{inline(line.strip())}</p>')
     return "\n".join(out + ["</ul>"] * len(levels))
 
 
-CSS = """
-body{margin:0;background:#f3f4f6;font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2937}
-.wrap{max-width:720px;margin:0 auto;padding:24px 14px}
-h1{font-size:26px;margin:0 0 2px}.sub{color:#6b7280;margin:0 0 18px}
-.box{background:#fff;border-radius:12px;padding:16px 20px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.box h3{margin:0 0 8px;font-size:17px}.toc ol{margin:0;padding-left:22px}.toc li{margin:3px 0}
-.toc a{color:#1f2937;text-decoration:none}.ch{color:#dc2626;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
-.card h2{font-size:19px;line-height:1.3;margin:4px 0 4px}.card h2 a{color:#111827;text-decoration:none}
-.meta{color:#6b7280;font-size:13px;margin-bottom:10px}.thumb{float:right;width:150px;margin:0 0 8px 14px;border-radius:8px}
-.thesis{font-weight:600;font-size:16px}.card ul{padding-left:20px;margin:6px 0}.card li{margin:5px 0}
-.muted,.muted a{color:#6b7280;font-size:13px}a{color:#2563eb}.clear{clear:both}
-"""
+def md_to_text(md: str) -> str:
+    """Plain-text fallback without Markdown symbols."""
+    t = re.sub(r"\*\*(.+?)\*\*", r"\1", md)
+    t = re.sub(r"^#{1,6}\s+", "", t, flags=re.M)
+    return re.sub(r"^(\s*)[*+]\s+", r"\1• ", re.sub(r"^(\s*)-\s+", r"\1• ", t, flags=re.M), flags=re.M)
 
 
-def render(day: str, summaries: list, long: list, problems: list) -> tuple[str, str, str]:
-    """Returns (subject, markdown, html)."""
+def render(day: str, summaries: list, long: list, problems: list) -> tuple[str, str, str, str]:
+    """Returns (subject, markdown file, plain-text email part, html)."""
     subject = f"YouTube digest {day} · {len(summaries)} summaries" + (f" · {len(long)} long videos" if long else "")
 
     md = [f"# YouTube digest {day}\n"]
@@ -250,35 +275,38 @@ def render(day: str, summaries: list, long: list, problems: list) -> tuple[str, 
         md.append("### Problems\n" + "\n".join(f"- {p}" for p in problems) + "\n")
     text = "\n".join(md)
 
-    e = html.escape
-    parts = [f"<h1>📺 YouTube digest</h1><p class='sub'>{datetime.strptime(day, '%Y-%m-%d'):%A %d %B %Y} · "
-             f"{len(summaries)} summaries{f' · {len(long)} long videos' if long else ''}</p>"]
+    e = lambda x: html.escape(x or "")
+    box = lambda inner, extra="": f'<div style="{ST["box"]}{extra}">{inner}</div>'
+    parts = [f'<h1 style="{ST["h1"]}">📺 YouTube digest</h1><p style="{ST["sub"]}">'
+             f"{datetime.strptime(day, '%Y-%m-%d'):%A %d %B %Y} · {len(summaries)} summaries"
+             f"{f' · {len(long)} long videos' if long else ''}</p>"]
     if len(summaries) > 1:
-        parts.append("<div class='box toc'><h3>In this digest</h3><ol>" + "".join(
-            f"<li><a href='#v{i}'><b>{e(v['author'])}</b> — {e(v['title'])}</a></li>"
-            for i, (v, _) in enumerate(summaries)) + "</ol></div>")
-    for i, (v, s) in enumerate(summaries):
+        parts.append(box(f'<h3 style="{ST["h3"]}">In this digest</h3><ol style="{ST["ul"]}">' + "".join(
+            f'<li style="{ST["li"]}"><a style="{ST["toca"]}" href="https://youtu.be/{v["id"]}"><b>{e(v["author"])}</b> — {e(v["title"])}</a></li>'
+            for v, _ in summaries) + "</ol>"))
+    for v, s in summaries:
         url = f"https://youtu.be/{v['id']}"
         body = md_to_html(s)
-        if body.startswith("<p>"):
-            body = "<p class='thesis'>" + body[3:]
+        body = re.sub(r'^<p style="[^"]*">', f'<p style="{ST["thesis"]}">', body, count=1)
         meta = f"{v['published'].astimezone(TZ):%d.%m.%Y %H:%M} · {fmt_duration(v['seconds'])}"
-        parts.append(
-            f"<div class='box card' id='v{i}'><a href='{url}'><img class='thumb' alt='' "
-            f"src='https://i.ytimg.com/vi/{v['id']}/mqdefault.jpg'></a>"
-            f"<div class='ch'>{e(v['author'])}</div><h2><a href='{url}'>{e(v['title'])}</a></h2>"
-            f"<div class='meta'>{meta} · <a href='{url}'>Watch ▶</a></div>{body}<div class='clear'></div></div>")
+        parts.append(box(
+            f'<a href="{url}"><img style="{ST["thumb"]}" width="150" alt="" src="https://i.ytimg.com/vi/{v["id"]}/mqdefault.jpg"></a>'
+            f'<div style="{ST["ch"]}">{e(v["author"])}</div>'
+            f'<h2 style="{ST["h2"]}"><a style="{ST["h2a"]}" href="{url}">{e(v["title"])}</a></h2>'
+            f'<div style="{ST["meta"]}">{meta} · <a style="{ST["a"]}" href="{url}">Watch ▶</a></div>'
+            f'{body}<div style="clear:both"></div>'))
     if not summaries:
-        parts.append("<div class='box'>No new videos to summarize.</div>")
+        parts.append(box("No new videos to summarize."))
     if long:
-        parts.append(f"<div class='box'><h3>⏱ Longer than {LONG_MINUTES} minutes — not summarized</h3><ul>" + "".join(
-            f"<li><b>{e(v['author'])}</b> — <a href='https://youtu.be/{v['id']}'>{e(v['title'])}</a> "
-            f"<span class='muted'>({fmt_duration(v['seconds'])})</span></li>" for v in long) + "</ul></div>")
+        parts.append(box(f'<h3 style="{ST["h3"]}">⏱ Longer than {LONG_MINUTES} minutes — not summarized</h3><ul style="{ST["ul"]}">' + "".join(
+            f'<li style="{ST["li"]}"><b>{e(v["author"])}</b> — <a style="{ST["a"]}" href="https://youtu.be/{v["id"]}">{e(v["title"])}</a> '
+            f'<span style="{ST["muted"]}">({fmt_duration(v["seconds"])})</span></li>' for v in long) + "</ul>"))
     if problems:
-        parts.append("<div class='box muted'><h3>Problems</h3>" + md_to_html("\n".join(f"- {p}" for p in problems)) + "</div>")
-    page = (f"<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-            f"<title>{e(subject)}</title><style>{CSS}</style></head><body><div class='wrap'>{''.join(parts)}</div></body></html>")
-    return subject, text, page
+        parts.append(box(f'<h3 style="{ST["h3"]}">Problems</h3><div style="{ST["muted"]}">'
+                         + md_to_html("\n".join(f"- {p}" for p in problems)) + "</div>"))
+    page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{e(subject)}</title></head><body style="{ST["body"]}"><div style="{ST["wrap"]}">{"".join(parts)}</div></body></html>')
+    return subject, text, md_to_text(text), page
 
 
 # ---------- steps ----------
@@ -357,7 +385,7 @@ def prepare(state: dict) -> int:
     for v in long:
         done[v["id"]] = now.date().isoformat()              # listed once, never summarized
 
-    subject, text, page = render(day, summaries, long, problems)
+    subject, text, plain, page = render(day, summaries, long, problems)
     DIGESTS.mkdir(exist_ok=True)
     (DIGESTS / f"{day}.md").write_text(text)
     (DIGESTS / f"{day}.html").write_text(page)
@@ -373,8 +401,8 @@ def send_email(subject: str, text: str, page: str) -> None:
         user += "@gmail.com"                                # accept "lucabenvenuti" too
     msg = EmailMessage()
     msg["Subject"], msg["From"], msg["To"] = subject, f"YouTube digest <{user}>", os.getenv("MAIL_TO", user)
-    msg.set_content(text)
-    msg.add_alternative(page, subtype="html")
+    msg.set_content(text)                                  # fallback for text-only mail apps
+    msg.add_alternative(page, subtype="html")              # what Mail/iCloud/Gmail display
     for attempt in range(3):
         try:
             with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as smtp:
@@ -406,7 +434,8 @@ def send(state: dict) -> int:
     if at and (wait := (at_today(at) - datetime.now(TZ)).total_seconds()) > 0:
         print(f"Waiting {wait / 60:.0f} min to send at exactly {at}")
         time.sleep(wait)
-    send_email(state["prepared"]["subject"], (DIGESTS / f"{day}.md").read_text(), (DIGESTS / f"{day}.html").read_text())
+    send_email(state["prepared"]["subject"], md_to_text((DIGESTS / f"{day}.md").read_text()),
+               (DIGESTS / f"{day}.html").read_text())
     state["sent"] = day
     save_state(state)
     print(f"Sent to {os.getenv('MAIL_TO', os.environ['GMAIL_USER'])} at {datetime.now(TZ):%H:%M:%S}")

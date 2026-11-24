@@ -45,4 +45,10 @@ jobs:
           git add state.json digests || true
           git diff --cached --quiet && exit 0
           git commit -m "digest $(date +%F) ${{ github.event.schedule || 'manual' }}"
-          git pull --rebase -X theirs origin main && git push
+          # Merge with anything pushed meanwhile (keeps this run's files on conflict), retry on races.
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 10))
+          done
+          exit 1

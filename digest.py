@@ -141,7 +141,9 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
 
 # ---------- delivery ----------
 def send_email(subject: str, body: str) -> None:
-    user = os.environ["GMAIL_USER"]
+    user = os.environ["GMAIL_USER"].strip()
+    if "@" not in user:
+        user += "@gmail.com"  # accept "lucabenvenuti" as well as the full address
     msg = EmailMessage()
     msg["Subject"], msg["From"], msg["To"] = subject, user, os.getenv("MAIL_TO", user)
     msg.set_content(body)

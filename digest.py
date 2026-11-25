@@ -1,6 +1,6 @@
 """Daily YouTube digest: RSS -> Gemini (watches the video itself) -> HTML email + saved files.
 
-No transcripts, no yt-dlp, no cookies, no YouTube API key.
+No transcripts, no yt-dlp, no cookies. Video lengths come from the YouTube Data API (same Google key).
 
   python digest.py                     # send today's digest now (prepares it first if needed)
   python digest.py prepare             # find + summarize, save digests/DATE.md and .html
@@ -112,15 +112,38 @@ def is_short(vid: str) -> bool:
         return False
 
 
-def duration_seconds(vid: str) -> int | None:
-    """Video length read from the public watch page. None if unknown."""
-    try:
-        page = http_get(f"https://www.youtube.com/watch?v={vid}", tries=2,
-                        headers={"Cookie": "SOCS=CAI", "Accept-Language": "en-US,en"}).decode("utf-8", "ignore")
-        m = re.search(r'"lengthSeconds":"(\d+)"', page)
-        return int(m.group(1)) if m else None
-    except Exception:
-        return None
+def iso_seconds(d: str) -> int:
+    """ISO 8601 duration (e.g. PT1H2M3S, P1DT2H) -> seconds."""
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", d or "")
+    if not m:
+        return 0
+    days, h, mi, sec = (int(x or 0) for x in m.groups())
+    return ((days * 24 + h) * 60 + mi) * 60 + sec
+
+
+def durations(ids: list[str]) -> tuple[dict[str, int], str | None]:
+    """Video lengths via the official YouTube Data API (free; 1 quota unit per 50 videos).
+    Returns ({id: seconds}, error). Uses YOUTUBE_API_KEY, else GEMINI_API_KEY."""
+    key = os.getenv("YOUTUBE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    if not key or not ids:
+        return {}, None if ids else None
+    out = {}
+    for i in range(0, len(ids), 50):
+        url = ("https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id="
+               + ",".join(ids[i:i + 50]) + f"&key={key}")
+        try:
+            data = json.loads(http_get(url))
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read())["error"]["message"]
+            except Exception:
+                msg = str(e)
+            return out, f"YouTube Data API {e.code}: {msg}"
+        except Exception as e:
+            return out, f"YouTube Data API: {e}"
+        for item in data.get("items", []):
+            out[item["id"]] = iso_seconds(item["contentDetails"].get("duration", ""))
+    return out, None
 
 
 def channel_videos(channel_id: str) -> list[dict]:
@@ -346,8 +369,12 @@ def prepare(state: dict) -> int:
         return 1                                            # job fails -> GitHub notifies you
 
     long, short = [], []
+    lengths, err = durations(list(found))
+    if err:
+        problems.append(f"Video lengths unavailable, so videos over {LONG_MINUTES} min were summarized too ({err}). "
+                        "Fix: enable 'YouTube Data API v3' in Google Cloud for the project of your API key.")
     for v in sorted(found.values(), key=lambda v: v["published"]):
-        v["seconds"] = duration_seconds(v["id"])
+        v["seconds"] = lengths.get(v["id"]) or None
         (long if v["seconds"] and v["seconds"] > LONG_MINUTES * 60 else short).append(v)
     if len(short) > MAX_VIDEOS:
         problems.append(f"{len(short) - MAX_VIDEOS} videos postponed to next run (MAX_VIDEOS={MAX_VIDEOS})")

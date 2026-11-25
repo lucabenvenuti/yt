@@ -4,7 +4,7 @@ Every morning at 06:00 (Berlin): find new long-form videos from `channels.txt` â
 At exactly 08:00 the HTML email goes to `MAIL_TO`. Videos longer than 60 minutes are listed with their link, not summarized.
 A manual **Run workflow** prepares (if needed) and sends immediately.
 
-No transcripts, yt-dlp, cookies, Whisper or YouTube API key.
+No transcripts, yt-dlp, cookies or Whisper.
 
 ## Option A: GitHub (cloud, recommended)
 
@@ -40,3 +40,10 @@ Cron skips the run if the Mac is asleep at that time.
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | gemini-3.5-flash-lite / gemini-2.5-flash | Main model, and the backup used if the main one fails or doesn't exist |
 | `MAIL_TO` | set in the workflow: benvenutiluca@icloud.com | Who receives the email |
 | `LONG_MINUTES` | 60 | Videos longer than this are only listed |
+
+## Video lengths (YouTube Data API)
+
+Videos longer than 60 minutes are detected with the free YouTube Data API v3.
+Enable it once for the Google project of your Gemini key:
+https://console.cloud.google.com/apis/library/youtube.googleapis.com â†’ **Enable**.
+If you use a separate key, add it as the `YOUTUBE_API_KEY` secret.

@@ -3,3 +3,4 @@
 __pycache__/
 *.log
 preview-example.html
+.DS_Store

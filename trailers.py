@@ -207,9 +207,17 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list) ->
     return subject, "\n".join(text), page
 
 
-def by_date(i: dict) -> str:
-    ds = [day for r in REGIONS for day in i["dates"].get(r, {}).values()]
-    return min(ds) if ds else (i["first"] or "9999")
+def window_event(i: dict, today: date) -> str | None:
+    """Earliest US/IT release (cinema, digital, disc) or series premiere inside this week's window."""
+    a, b = (today - timedelta(days=DAYS_BACK)).isoformat(), (today + timedelta(days=DAYS_AHEAD)).isoformat()
+    ds = [day for r in REGIONS for day in i["dates"].get(r, {}).values()] + ([i["first"]] if i["kind"] == "tv" else [])
+    ds = sorted(x for x in ds if x and a <= x <= b)
+    return ds[0] if ds else None
+
+
+def is_new(i: dict, today: date) -> bool:
+    """Skip re-releases of old titles: first release within the last year and an event in the window."""
+    return bool(i["first"]) and i["first"] >= (today - timedelta(days=365)).isoformat() and bool(window_event(i, today))
 
 
 def main() -> int:
@@ -231,12 +239,13 @@ def main() -> int:
                 items.append(facts(kind, details(kind, x["id"])))
             except Exception as ex:
                 problems.append(f"TMDB details failed for {x.get('title') or x.get('name')}: {ex}")
-    movies = sorted((i for i in items if i["kind"] == "movie"), key=by_date)
-    series = sorted((i for i in items if i["kind"] == "tv"), key=by_date)
+    items = [i for i in items if is_new(i, today)]
+    movies = sorted((i for i in items if i["kind"] == "movie"), key=lambda i: window_event(i, today))
+    series = sorted((i for i in items if i["kind"] == "tv"), key=lambda i: window_event(i, today))
     print(f"{len(movies)} films, {len(series)} series")
     if DRY:
         for i in movies + series:
-            print(f"  {i['kind']:5} {by_date(i)}  {i['title']}  | " + " | ".join(f"{k}: {v}" for k, v in lines(i)))
+            print(f"  {i['kind']:5} {window_event(i, today)}  {i['title']}  | " + " | ".join(f"{k}: {v}" for k, v in lines(i)))
         return 0
 
     extra, err = enrich(items) if items else ({}, None)

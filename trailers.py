@@ -8,7 +8,7 @@ genres, cast, release dates, where to watch and a trailer link. No video is proc
 """
 from __future__ import annotations
 
-import html, json, os, sys, time, urllib.error, urllib.parse
+import gzip, html, io, json, os, sys, time, urllib.error, urllib.parse
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -64,7 +64,7 @@ def discover(today: date, seen: dict) -> tuple[list, list]:
 
 
 def details(kind: str, id_: int) -> dict:
-    extra = "credits,videos,watch/providers" + (",release_dates" if kind == "movie" else "")
+    extra = "credits,videos,watch/providers,external_ids" + (",release_dates" if kind == "movie" else "")
     x = tmdb(f"{kind}/{id_}", language="en-US", append_to_response=extra, include_video_language="en,it,null")
     if not x.get("overview"):
         x["overview"] = tmdb(f"{kind}/{id_}", language="it-IT").get("overview", "")
@@ -107,7 +107,30 @@ def facts(kind: str, x: dict) -> dict:
         "poster": x.get("poster_path"),
         "overview": x.get("overview", ""),
         "rating": x.get("vote_average") if x.get("vote_count", 0) >= 50 else None,
+        "imdb_id": x.get("imdb_id") or x.get("external_ids", {}).get("imdb_id"),
+        "imdb": None,
     }
+
+
+def imdb_ratings(ids: set[str]) -> tuple[dict, str | None]:
+    """IMDb ratings from IMDb's free daily dataset: {tt-id: (rating, votes)}."""
+    if not ids:
+        return {}, None
+    try:
+        raw = d.http_get("https://datasets.imdbws.com/title.ratings.tsv.gz")
+        out = {}
+        with gzip.open(io.BytesIO(raw), "rt") as f:
+            for line in f:
+                tid, rating, votes = line.rstrip("\n").split("\t")
+                if tid in ids:
+                    out[tid] = (float(rating), int(votes))
+        return out, None
+    except Exception as e:
+        return {}, f"IMDb ratings unavailable ({e})"
+
+
+def fvotes(n: int) -> str:
+    return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.0f}k" if n >= 1000 else str(n)
 
 
 def enrich(items: list) -> tuple[dict, str | None]:
@@ -172,13 +195,15 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list) ->
         meta = " · ".join(filter(None, [i["year"], ", ".join(i["genres"][:3]),
                                         f"{i['runtime']} min" if i["runtime"] else "",
                                         f"{i['seasons']} season{'s' if (i['seasons'] or 0) > 1 else ''}" if i["seasons"] else "",
-                                        f"★ {i['rating']:.1f}/10 (TMDB)" if i["rating"] else ""]))
+                                        f"IMDb ★ {i['imdb'][0]:.1f}/10 ({fvotes(i['imdb'][1])} votes)" if i["imdb"] else "",
+                                        f"TMDB ★ {i['rating']:.1f}/10" if i["rating"] else ""]))
         orig = f' <span style="{ST["muted"]}">({e(i["original"])})</span>' if i["original"] and i["original"] != i["title"] else ""
         poster = (f'<a href="{link}"><img style="{ST["thumb"]}width:92px;" width="92" alt="" '
                   f'src="https://image.tmdb.org/t/p/w185{i["poster"]}"></a>') if i["poster"] else ""
         rows = "".join(f'<li style="{ST["li"]}"><b>{e(k)}:</b> {e(v)}</li>' for k, v in lines(i))
         verdict = f'<p style="{ST["p"]}"><b>First impression:</b> <i>{e(x["verdict"])}</i></p>' if x.get("verdict") else ""
         links = (f'<a style="{ST["a"]}" href="https://youtu.be/{i["trailer"]}">▶ Trailer</a> · ' if i["trailer"] else "") + \
+                (f'<a style="{ST["a"]}" href="https://www.imdb.com/title/{i["imdb_id"]}/">IMDb</a> · ' if i["imdb_id"] else "") + \
                 f'<a style="{ST["a"]}" href="https://www.themoviedb.org/{i["kind"]}/{i["id"]}">Details</a>'
         parts.append(box(f'{poster}<div style="{ST["ch"]}">{"Film" if i["kind"] == "movie" else "Series"}</div>'
                          f'<h2 style="{ST["h2"]}"><a style="{ST["h2a"]}" href="{link}">{e(i["title"])}</a>{orig}</h2>'
@@ -240,6 +265,11 @@ def main() -> int:
             except Exception as ex:
                 problems.append(f"TMDB details failed for {x.get('title') or x.get('name')}: {ex}")
     items = [i for i in items if is_new(i, today)]
+    ratings, err = imdb_ratings({i["imdb_id"] for i in items if i["imdb_id"]})
+    if err:
+        problems.append(err)
+    for i in items:
+        i["imdb"] = ratings.get(i["imdb_id"])
     movies = sorted((i for i in items if i["kind"] == "movie"), key=lambda i: window_event(i, today))
     series = sorted((i for i in items if i["kind"] == "tv"), key=lambda i: window_event(i, today))
     print(f"{len(movies)} films, {len(series)} series")

@@ -1,0 +1,42 @@
+name: Weekly films & series
+on:
+  schedule:
+    - cron: "0 8 * * 6"    # Saturdays 08:00 UTC = 09:00 Berlin (winter) / 10:00 (summer)
+  workflow_dispatch:       # manual run: build and send immediately
+permissions:
+  contents: write
+concurrency: digest        # never runs at the same time as the daily digest
+env:
+  MAIL_TO: benvenutiluca@icloud.com
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python -u trailers.py
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name digest-bot
+          git config user.email digest-bot@users.noreply.github.com
+          git add trailers_state.json trailers || true
+          git diff --cached --quiet && exit 0
+          git commit -m "weekly films & series $(date +%F)"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            git rebase --abort 2>/dev/null || true
+            sleep $((i * 10))
+          done
+          exit 1

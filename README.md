@@ -47,3 +47,10 @@ Videos longer than 60 minutes are detected with the free YouTube Data API v3.
 Enable it once for the Google project of your Gemini key:
 https://console.cloud.google.com/apis/library/youtube.googleapis.com → **Enable**.
 If you use a separate key, add it as the `YOUTUBE_API_KEY` secret.
+
+## Weekly films & series (Saturdays 09:00 Berlin)
+
+`trailers.py` emails new and upcoming films and series (USA + Italy) with a short plot, cast,
+release dates, where to watch and a trailer link. Data comes from TMDB; no videos are processed.
+Needs a free TMDB key as the `TMDB_API_KEY` secret: https://www.themoviedb.org/settings/api
+Test locally without sending: `python trailers.py --dry-run`

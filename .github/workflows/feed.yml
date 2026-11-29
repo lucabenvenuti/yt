@@ -5,6 +5,9 @@ on:
   workflow_run:
     workflows: ["YouTube digest", "Weekly films & series"]
     types: [completed]
+  schedule:                 # backup: publish at 08:05 Berlin even if the send run failed
+    - cron: "5 6 * * *"     # summer
+    - cron: "5 7 * * *"     # winter
   workflow_dispatch:
 permissions:
   contents: read

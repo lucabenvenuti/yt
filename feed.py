@@ -18,10 +18,11 @@ SITE = ROOT / "site"
 BASE = "https://lucabenvenuti.github.io/yt"
 TZ = ZoneInfo("Europe/Berlin")
 
-# (source folder, feed file, title, description, days kept, first day published, hour of release)
+# (source folder, feed file, title, description, days kept, first day published, release hour Berlin)
+# A day appears in the feed only from its release hour on, same time as the email.
 FEEDS = [
     ("digests", "feed.xml", "YouTube digest",
-     "Daily summaries of new videos from my YouTube channels", 30, "2026-11-27", 6),
+     "Daily summaries of new videos from my YouTube channels", 30, "2026-11-27", 8),
     ("trailers", "films.xml", "Weekly films & series",
      "New and upcoming films and series in the USA and Italy, every Saturday", 120, "2026-11-28", 9),
 ]
@@ -36,7 +37,10 @@ def parts(page: str) -> tuple[str, str]:
 
 def build(folder: str, name: str, title: str, desc: str, keep: int, since: str, hour: int) -> list[str]:
     cutoff = max(since, (datetime.now(TZ) - timedelta(days=keep)).strftime("%Y-%m-%d"))
-    files = sorted((p for p in (ROOT / folder).glob("????-??-??.html") if p.stem >= cutoff), reverse=True)
+    now = datetime.now(TZ)
+    released = lambda day: day < now.strftime("%Y-%m-%d") or (day == now.strftime("%Y-%m-%d") and now.hour >= hour)
+    files = sorted((p for p in (ROOT / folder).glob("????-??-??.html")
+                    if p.stem >= cutoff and released(p.stem)), reverse=True)
     (SITE / folder).mkdir(parents=True, exist_ok=True)
     items, links = [], []
     for p in files:

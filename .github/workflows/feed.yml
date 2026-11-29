@@ -1,0 +1,35 @@
+name: RSS feed
+# Rebuilds https://lucabenvenuti.github.io/yt/feed.xml after every daily digest run.
+on:
+  workflow_run:
+    workflows: ["YouTube digest"]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main            # latest commit, including the digest just saved
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python feed.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

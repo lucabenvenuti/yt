@@ -38,7 +38,7 @@ Cron skips the run if the Mac is asleep at that time.
 | `LOOKBACK_HOURS` | 48 | How far back to look for videos (duplicates are prevented by `state.json`) |
 | `MAX_VIDEOS` | 20 | Most videos summarized per run. Any extra wait for the next run |
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | gemini-3.5-flash-lite / gemini-2.5-flash | Main model, and the backup used if the main one fails or doesn't exist |
-| `MAIL_TO` | set in the workflow: benvenutiluca@icloud.com | Who receives the email |
+| `MAIL_TO` | `ICLOUD_USER` secret on GitHub | Who receives the email |
 | `LONG_MINUTES` | 60 | Videos longer than this are only listed |
 
 ## Video lengths (YouTube Data API)
@@ -54,3 +54,8 @@ If you use a separate key, add it as the `YOUTUBE_API_KEY` secret.
 release dates, where to watch and a trailer link. Data comes from TMDB; no videos are processed.
 Needs a free TMDB key as the `TMDB_API_KEY` secret: https://www.themoviedb.org/settings/api
 Test locally without sending: `python trailers.py --dry-run`
+
+## RSS feed
+
+Every daily digest is also published as one RSS item per day (same HTML as the email):
+https://lucabenvenuti.github.io/yt/feed.xml — built by `feed.py` and `.github/workflows/feed.yml` (GitHub Pages).

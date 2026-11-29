@@ -59,3 +59,5 @@ Test locally without sending: `python trailers.py --dry-run`
 
 Every daily digest is also published as one RSS item per day (same HTML as the email):
 https://lucabenvenuti.github.io/yt/feed.xml — built by `feed.py` and `.github/workflows/feed.yml` (GitHub Pages).
+The weekly films & series email is published the same way, one item per Saturday:
+https://lucabenvenuti.github.io/yt/films.xml

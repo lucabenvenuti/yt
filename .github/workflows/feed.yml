@@ -1,8 +1,9 @@
 name: RSS feed
-# Rebuilds https://lucabenvenuti.github.io/yt/feed.xml after every daily digest run.
+# Rebuilds feed.xml (daily) and films.xml (weekly) on https://lucabenvenuti.github.io/yt/
+# after every daily digest or weekly films run.
 on:
   workflow_run:
-    workflows: ["YouTube digest"]
+    workflows: ["YouTube digest", "Weekly films & series"]
     types: [completed]
   workflow_dispatch:
 permissions:

@@ -1,6 +1,8 @@
-"""Build the RSS feed + small website for GitHub Pages from digests/*.html.
+"""Build the RSS feeds + small website for GitHub Pages. Output goes to site/.
 
-One feed item per day, with the same HTML as the email. Output goes to site/.
+  feed.xml   one item per day  (digests/*.html,  same HTML as the daily email)
+  films.xml  one item per week (trailers/*.html, same HTML as the Saturday email)
+
   python feed.py
 """
 from __future__ import annotations
@@ -15,52 +17,62 @@ ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 BASE = "https://lucabenvenuti.github.io/yt"
 TZ = ZoneInfo("Europe/Berlin")
-KEEP_DAYS = 30
-FEED_SINCE = "2026-11-27"          # first day published in the feed
+
+# (source folder, feed file, title, description, days kept, first day published, hour of release)
+FEEDS = [
+    ("digests", "feed.xml", "YouTube digest",
+     "Daily summaries of new videos from my YouTube channels", 30, "2026-11-27", 6),
+    ("trailers", "films.xml", "Weekly films & series",
+     "New and upcoming films and series in the USA and Italy, every Saturday", 120, "2026-11-28", 9),
+]
 
 
 def parts(page: str) -> tuple[str, str]:
-    """(title, body inside the wrapper div) of a digest HTML file."""
+    """(title, body) of a saved email HTML file."""
     title = html.unescape(re.search(r"<title>(.*?)</title>", page, re.S).group(1))
     body = re.search(r"<body[^>]*>(.*)</body>", page, re.S).group(1)
     return title, body
 
 
-def main() -> None:
-    cutoff = max(FEED_SINCE, (datetime.now(TZ) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d"))
-    days = sorted((p for p in (ROOT / "digests").glob("????-??-??.html") if p.stem >= cutoff), reverse=True)
-
-    shutil.rmtree(SITE, ignore_errors=True)
-    (SITE / "digests").mkdir(parents=True)
+def build(folder: str, name: str, title: str, desc: str, keep: int, since: str, hour: int) -> list[str]:
+    cutoff = max(since, (datetime.now(TZ) - timedelta(days=keep)).strftime("%Y-%m-%d"))
+    files = sorted((p for p in (ROOT / folder).glob("????-??-??.html") if p.stem >= cutoff), reverse=True)
+    (SITE / folder).mkdir(parents=True, exist_ok=True)
     items, links = [], []
-    for p in days:
-        page = p.read_text()
-        shutil.copy(p, SITE / "digests" / p.name)
-        title, body = parts(page)
-        url = f"{BASE}/digests/{p.name}"
-        when = datetime.strptime(p.stem, "%Y-%m-%d").replace(hour=6, tzinfo=TZ)
+    for p in files:
+        shutil.copy(p, SITE / folder / p.name)
+        t, body = parts(p.read_text())
+        url = f"{BASE}/{folder}/{p.name}"
+        when = datetime.strptime(p.stem, "%Y-%m-%d").replace(hour=hour, tzinfo=TZ)
         items.append(
-            f"<item><title>{html.escape(title)}</title><link>{url}</link>"
-            f'<guid isPermaLink="false">yt-digest-{p.stem}</guid><pubDate>{format_datetime(when)}</pubDate>'
+            f"<item><title>{html.escape(t)}</title><link>{url}</link>"
+            f'<guid isPermaLink="false">{folder}-{p.stem}</guid><pubDate>{format_datetime(when)}</pubDate>'
             f"<content:encoded><![CDATA[{body.replace(']]>', ']]&gt;')}]]></content:encoded></item>")
-        links.append(f'<li><a href="digests/{p.name}">{html.escape(title)}</a></li>')
-
-    now = format_datetime(datetime.now(TZ))
-    (SITE / "feed.xml").write_text(
+        links.append(f'<li><a href="{folder}/{p.name}">{html.escape(t)}</a></li>')
+    (SITE / name).write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" '
         'xmlns:atom="http://www.w3.org/2005/Atom"><channel>'
-        f"<title>YouTube digest</title><link>{BASE}/</link>"
-        f'<atom:link href="{BASE}/feed.xml" rel="self" type="application/rss+xml"/>'
-        "<description>Daily summaries of new videos from my YouTube channels</description>"
-        f"<language>en</language><lastBuildDate>{now}</lastBuildDate>{''.join(items)}</channel></rss>\n")
+        f"<title>{html.escape(title)}</title><link>{BASE}/</link>"
+        f'<atom:link href="{BASE}/{name}" rel="self" type="application/rss+xml"/>'
+        f"<description>{html.escape(desc)}</description><language>en</language>"
+        f"<lastBuildDate>{format_datetime(datetime.now(TZ))}</lastBuildDate>{''.join(items)}</channel></rss>\n")
+    print(f"{name}: {len(items)} items ({', '.join(p.stem for p in files)})")
+    return [f'<h2>{html.escape(title)}</h2><p>RSS: <a href="{name}">{BASE}/{name}</a></p><ul>{"".join(links)}</ul>']
+
+
+def main() -> None:
+    shutil.rmtree(SITE, ignore_errors=True)
+    SITE.mkdir()
+    sections = [s for f in FEEDS for s in build(*f)]
+    alternates = "".join(f'<link rel="alternate" type="application/rss+xml" title="{html.escape(f[2])}" '
+                         f'href="{BASE}/{f[1]}">' for f in FEEDS)
     (SITE / "index.html").write_text(
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-        f'<title>YouTube digest</title><link rel="alternate" type="application/rss+xml" href="{BASE}/feed.xml">'
-        '</head><body style="font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:700px;margin:30px auto;padding:0 14px">'
-        f'<h1>📺 YouTube digest</h1><p>RSS: <a href="feed.xml">{BASE}/feed.xml</a></p><ul>{"".join(links)}</ul></body></html>')
+        f'<title>YouTube digest</title>{alternates}</head>'
+        '<body style="font-family:-apple-system,Helvetica,Arial,sans-serif;max-width:700px;margin:30px auto;padding:0 14px">'
+        f'<h1>📺 Digests</h1>{"".join(sections)}</body></html>')
     (SITE / ".nojekyll").write_text("")
-    print(f"Feed built with {len(items)} days: {', '.join(p.stem for p in days)}")
 
 
 if __name__ == "__main__":

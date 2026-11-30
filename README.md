@@ -1,7 +1,7 @@
 # yt-digest
 
 Every morning at 06:00 (Berlin): find new long-form videos from `channels.txt` → Gemini summarizes each one in English → saved as `digests/YYYY-MM-DD.html` + `.md`.
-At exactly 08:00 the HTML email goes to `MAIL_TO`. Videos longer than 60 minutes are listed with their link, not summarized.
+At 08:00 it is published as one item in the RSS feed (email is switched off). Videos longer than 60 minutes are listed with their link, not summarized.
 A manual **Run workflow** prepares (if needed) and sends immediately.
 
 No transcripts, yt-dlp, cookies or Whisper.

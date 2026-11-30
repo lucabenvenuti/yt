@@ -1,19 +1,17 @@
 name: YouTube digest
 # Cron is in UTC, so each step has a winter and a summer entry; the script skips the wrong one.
 #   prepare at 06:00 Berlin : 05:00 UTC (winter) / 04:00 UTC (summer)
-#   send    at 08:00 Berlin : the job starts ~25 min early and waits until exactly 08:00
+#   release at 08:00 Berlin : the job starts ~25 min early, waits until 08:00, then the RSS feed is rebuilt
 on:
   schedule:
     - cron: "0 4 * * *"    # prepare (summer)
     - cron: "0 5 * * *"    # prepare (winter)
-    - cron: "35 5 * * *"   # send    (summer)
-    - cron: "35 6 * * *"   # send    (winter)
-  workflow_dispatch:       # manual run: prepare (if needed) and send immediately
+    - cron: "35 5 * * *"   # release (summer)
+    - cron: "35 6 * * *"   # release (winter)
+  workflow_dispatch:       # manual run: prepare (if needed) and release immediately
 permissions:
   contents: write
 concurrency: digest        # never two runs at once (protects state.json)
-env:
-  MAIL_TO: ${{ secrets.ICLOUD_USER }}
 jobs:
   digest:
     runs-on: ubuntu-latest
@@ -29,8 +27,6 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}   # optional; falls back to GEMINI_API_KEY
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           case "$SCHEDULE" in

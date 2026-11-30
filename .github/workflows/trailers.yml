@@ -2,12 +2,10 @@ name: Weekly films & series
 on:
   schedule:
     - cron: "0 8 * * 6"    # Saturdays 08:00 UTC = 09:00 Berlin (winter) / 10:00 (summer)
-  workflow_dispatch:       # manual run: build and send immediately
+  workflow_dispatch:       # manual run: build and publish immediately
 permissions:
   contents: write
 concurrency: digest        # never runs at the same time as the daily digest
-env:
-  MAIL_TO: ${{ secrets.ICLOUD_USER }}
 jobs:
   weekly:
     runs-on: ubuntu-latest
@@ -23,8 +21,6 @@ jobs:
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: python -u trailers.py
       - name: Save state
         if: always()

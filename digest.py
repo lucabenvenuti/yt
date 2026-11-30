@@ -423,7 +423,11 @@ def prepare(state: dict) -> int:
 
 
 def send_email(subject: str, text: str, page: str) -> None:
-    user = os.environ["GMAIL_USER"].strip()
+    """Sends the email only if GMAIL_USER is set (email is off on GitHub: RSS only)."""
+    user = os.getenv("GMAIL_USER", "").strip()
+    if not user:
+        print("Email off (no GMAIL_USER): published via RSS only")
+        return
     if "@" not in user:
         user += "@gmail.com"                                # accept "lucabenvenuti" too
     msg = EmailMessage()
@@ -465,7 +469,7 @@ def send(state: dict) -> int:
                (DIGESTS / f"{day}.html").read_text())
     state["sent"] = day
     save_state(state)
-    print(f"Sent to {os.getenv('MAIL_TO', os.environ['GMAIL_USER'])} at {datetime.now(TZ):%H:%M:%S}")
+    print(f"Released at {datetime.now(TZ):%H:%M:%S}")
     return 0
 
 

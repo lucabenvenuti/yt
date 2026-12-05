@@ -1,7 +1,8 @@
 # yt-digest
 
 Every morning at 06:00 (Berlin): find new long-form videos from `channels.txt` → Gemini summarizes each one in English → saved as `digests/YYYY-MM-DD.html` + `.md`.
-At 08:00 it is published as one item in the RSS feed (email is switched off). Videos longer than 60 minutes are listed with their link, not summarized.
+At 08:00 it is published as one item in the RSS feed (email is switched off). Videos longer than 45 minutes are listed with their link, not summarized.
+Netflix: only trailers, teasers, first looks, clips and sneak peeks, always summarized last.
 A manual **Run workflow** prepares (if needed) and sends immediately.
 
 No transcripts, yt-dlp, cookies or Whisper.
@@ -39,11 +40,11 @@ Cron skips the run if the Mac is asleep at that time.
 | `MAX_VIDEOS` | 20 | Most videos summarized per run. Any extra wait for the next run |
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` | gemini-3.5-flash-lite / gemini-2.5-flash | Main model, and the backup used if the main one fails or doesn't exist |
 | `MAIL_TO` | `ICLOUD_USER` secret on GitHub | Who receives the email |
-| `LONG_MINUTES` | 60 | Videos longer than this are only listed |
+| `LONG_MINUTES` | 45 | Videos longer than this are only listed |
 
 ## Video lengths (YouTube Data API)
 
-Videos longer than 60 minutes are detected with the free YouTube Data API v3.
+Videos longer than 45 minutes are detected with the free YouTube Data API v3.
 Enable it once for the Google project of your Gemini key:
 https://console.cloud.google.com/apis/library/youtube.googleapis.com → **Enable**.
 If you use a separate key, add it as the `YOUTUBE_API_KEY` secret.

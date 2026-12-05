@@ -31,7 +31,12 @@ if (ROOT / ".env").exists():
 
 LOOKBACK_HOURS = int(os.getenv("LOOKBACK_HOURS", "48"))  # state.json dedups, so overlap is safe
 MAX_VIDEOS = int(os.getenv("MAX_VIDEOS", "20"))          # quota guard; extras wait for next run
-LONG_MINUTES = int(os.getenv("LONG_MINUTES", "60"))      # longer videos are listed, not summarized
+LONG_MINUTES = int(os.getenv("LONG_MINUTES", "45"))      # longer videos are listed, not summarized
+# Low-priority channels: only videos whose title matches KEEP are used, and they always go
+# to the end of the queue (also when postponed), so a quota shortage cuts them first.
+LOW_PRIORITY = {"UCWOA1ZGywLbqmigxE4Qlvuw": "Netflix"}
+LOW_PRIORITY_KEEP = re.compile(r"trailer|teaser|first look|clips?\b|sneak peeks?", re.I)
+LOW_PRIORITY_DROP = re.compile(r"recap", re.I)
 MAX_ATTEMPTS = 3                                         # runs per video before giving up
 PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minute
 MODELS = [m for m in (os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
@@ -359,6 +364,9 @@ def prepare(state: dict) -> int:
     for ch in channels:
         try:
             for v in channel_videos(ch):
+                v["low"] = ch in LOW_PRIORITY
+                if v["low"] and (not LOW_PRIORITY_KEEP.search(v["title"]) or LOW_PRIORITY_DROP.search(v["title"])):
+                    continue                                # e.g. Netflix recaps, sports, promos
                 if v["published"] >= cutoff and v["id"] not in done and failed.get(v["id"], 0) < MAX_ATTEMPTS:
                     found[v["id"]] = v
         except Exception as e:
@@ -373,7 +381,7 @@ def prepare(state: dict) -> int:
     if err:
         problems.append(f"Video lengths unavailable, so videos over {LONG_MINUTES} min were summarized too ({err}). "
                         "Fix: enable 'YouTube Data API v3' in Google Cloud for the project of your API key.")
-    for v in sorted(found.values(), key=lambda v: v["published"]):
+    for v in sorted(found.values(), key=lambda v: (v["low"], v["published"])):   # low-priority always last
         v["seconds"] = lengths.get(v["id"]) or None
         (long if v["seconds"] and v["seconds"] > LONG_MINUTES * 60 else short).append(v)
     if len(short) > MAX_VIDEOS:

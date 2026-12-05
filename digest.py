@@ -38,6 +38,7 @@ LOW_PRIORITY = {"UCWOA1ZGywLbqmigxE4Qlvuw": "Netflix"}
 LOW_PRIORITY_KEEP = re.compile(r"trailer|teaser|first look|clips?\b|sneak peeks?", re.I)
 LOW_PRIORITY_DROP = re.compile(r"recap", re.I)
 MAX_ATTEMPTS = 3                                         # runs per video before giving up
+NEXT_RUN_HOURS = 26                                      # next daily run is ~24 h later (+2 h margin)
 PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minute
 MODELS = [m for m in (os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
                       os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")) if m]
@@ -286,7 +287,7 @@ def md_to_text(md: str) -> str:
     return re.sub(r"^(\s*)[*+]\s+", r"\1• ", re.sub(r"^(\s*)-\s+", r"\1• ", t, flags=re.M), flags=re.M)
 
 
-def render(day: str, summaries: list, long: list, problems: list) -> tuple[str, str, str, str]:
+def render(day: str, summaries: list, long: list, problems: list, dropped: list = ()) -> tuple[str, str, str, str]:
     """Returns (subject, markdown file, plain-text email part, html)."""
     subject = f"YouTube digest {day} · {len(summaries)} summaries" + (f" · {len(long)} long videos" if long else "")
 
@@ -299,6 +300,9 @@ def render(day: str, summaries: list, long: list, problems: list) -> tuple[str, 
     if long:
         md.append(f"## Longer than {LONG_MINUTES} minutes (not summarized)\n" + "\n".join(
             f"- {v['author']} — {v['title']} ({fmt_duration(v['seconds'])}) https://youtu.be/{v['id']}" for v in long) + "\n")
+    if dropped:
+        md.append("## Skipped for good (daily limit reached, too old for tomorrow)\n" + "\n".join(
+            f"- {v['author']} — {v['title']} ({fmt_duration(v['seconds'])}) https://youtu.be/{v['id']}" for v in dropped) + "\n")
     if problems:
         md.append("### Problems\n" + "\n".join(f"- {p}" for p in problems) + "\n")
     text = "\n".join(md)
@@ -329,6 +333,11 @@ def render(day: str, summaries: list, long: list, problems: list) -> tuple[str, 
         parts.append(box(f'<h3 style="{ST["h3"]}">⏱ Longer than {LONG_MINUTES} minutes — not summarized</h3><ul style="{ST["ul"]}">' + "".join(
             f'<li style="{ST["li"]}"><b>{e(v["author"])}</b> — <a style="{ST["a"]}" href="https://youtu.be/{v["id"]}">{e(v["title"])}</a> '
             f'<span style="{ST["muted"]}">({fmt_duration(v["seconds"])})</span></li>' for v in long) + "</ul>"))
+    if dropped:
+        parts.append(box(f'<h3 style="{ST["h3"]}">⏭ Skipped for good — daily limit reached</h3>'
+                         f'<p style="{ST["muted"]}">Too old to wait for tomorrow, so not summarized:</p><ul style="{ST["ul"]}">' + "".join(
+            f'<li style="{ST["li"]}"><b>{e(v["author"])}</b> — <a style="{ST["a"]}" href="https://youtu.be/{v["id"]}">{e(v["title"])}</a> '
+            f'<span style="{ST["muted"]}">({fmt_duration(v["seconds"])})</span></li>' for v in dropped) + "</ul>"))
     if problems:
         parts.append(box(f'<h3 style="{ST["h3"]}">Problems</h3><div style="{ST["muted"]}">'
                          + md_to_html("\n".join(f"- {p}" for p in problems)) + "</div>"))
@@ -384,12 +393,16 @@ def prepare(state: dict) -> int:
     for v in sorted(found.values(), key=lambda v: (v["low"], v["published"])):   # low-priority always last
         v["seconds"] = lengths.get(v["id"]) or None
         (long if v["seconds"] and v["seconds"] > LONG_MINUTES * 60 else short).append(v)
+    dropped = []
     if len(short) > MAX_VIDEOS:
-        problems.append(f"{len(short) - MAX_VIDEOS} videos postponed to next run (MAX_VIDEOS={MAX_VIDEOS})")
-        short = short[:MAX_VIDEOS]
+        held, short = short[MAX_VIDEOS:], short[:MAX_VIDEOS]
+        last_chance = now - timedelta(hours=LOOKBACK_HOURS - NEXT_RUN_HOURS)   # older ones are gone tomorrow
+        dropped = [v for v in held if v["published"] < last_chance]
+        if len(held) > len(dropped):
+            problems.append(f"{len(held) - len(dropped)} videos postponed to next run (MAX_VIDEOS={MAX_VIDEOS})")
     if DRY_RUN:
-        for v in short + long:
-            tag = "LONG " if v in long else ""
+        for v in short + long + dropped:
+            tag = "LONG " if v in long else "DROP " if v in dropped else ""
             print(f"  {tag}{v['published'].astimezone(TZ):%d.%m %H:%M}  {fmt_duration(v['seconds']):>14}  "
                   f"{v['author']} — {v['title']}  https://youtu.be/{v['id']}")
         return 0
@@ -417,10 +430,10 @@ def prepare(state: dict) -> int:
             failed[v["id"]] = failed.get(v["id"], 0) + 1
             tail = "giving up" if failed[v["id"]] >= MAX_ATTEMPTS else "will retry next run"
             problems.append(f"Not summarized: {v['author']} — {v['title']} https://youtu.be/{v['id']} ({err}; {tail})")
-    for v in long:
+    for v in long + dropped:
         done[v["id"]] = now.date().isoformat()              # listed once, never summarized
 
-    subject, text, plain, page = render(day, summaries, long, problems)
+    subject, text, plain, page = render(day, summaries, long, problems, dropped)
     DIGESTS.mkdir(exist_ok=True)
     (DIGESTS / f"{day}.md").write_text(text)
     (DIGESTS / f"{day}.html").write_text(page)

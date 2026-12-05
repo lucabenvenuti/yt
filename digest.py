@@ -178,7 +178,7 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
     """Returns (summary, error). Never raises."""
     from google.genai import errors, types
 
-    last = "unknown error"
+    last = "daily Gemini quota used up" if all(m in EXHAUSTED for m in MODELS) else "unknown error"
     for model in MODELS:
         if model in EXHAUSTED:
             continue
@@ -301,7 +301,7 @@ def render(day: str, summaries: list, long: list, problems: list, dropped: list 
         md.append(f"## Longer than {LONG_MINUTES} minutes (not summarized)\n" + "\n".join(
             f"- {v['author']} — {v['title']} ({fmt_duration(v['seconds'])}) https://youtu.be/{v['id']}" for v in long) + "\n")
     if dropped:
-        md.append("## Skipped for good (daily limit reached, too old for tomorrow)\n" + "\n".join(
+        md.append("## Skipped for good (not summarized today, too old for tomorrow)\n" + "\n".join(
             f"- {v['author']} — {v['title']} ({fmt_duration(v['seconds'])}) https://youtu.be/{v['id']}" for v in dropped) + "\n")
     if problems:
         md.append("### Problems\n" + "\n".join(f"- {p}" for p in problems) + "\n")
@@ -334,8 +334,9 @@ def render(day: str, summaries: list, long: list, problems: list, dropped: list 
             f'<li style="{ST["li"]}"><b>{e(v["author"])}</b> — <a style="{ST["a"]}" href="https://youtu.be/{v["id"]}">{e(v["title"])}</a> '
             f'<span style="{ST["muted"]}">({fmt_duration(v["seconds"])})</span></li>' for v in long) + "</ul>"))
     if dropped:
-        parts.append(box(f'<h3 style="{ST["h3"]}">⏭ Skipped for good — daily limit reached</h3>'
-                         f'<p style="{ST["muted"]}">Too old to wait for tomorrow, so not summarized:</p><ul style="{ST["ul"]}">' + "".join(
+        parts.append(box(f'<h3 style="{ST["h3"]}">⏭ Skipped for good</h3>'
+                         f'<p style="{ST["muted"]}">Not summarized today (daily limit reached or Gemini unavailable) '
+                         f'and too old to wait for tomorrow:</p><ul style="{ST["ul"]}">' + "".join(
             f'<li style="{ST["li"]}"><b>{e(v["author"])}</b> — <a style="{ST["a"]}" href="https://youtu.be/{v["id"]}">{e(v["title"])}</a> '
             f'<span style="{ST["muted"]}">({fmt_duration(v["seconds"])})</span></li>' for v in dropped) + "</ul>"))
     if problems:
@@ -394,9 +395,9 @@ def prepare(state: dict) -> int:
         v["seconds"] = lengths.get(v["id"]) or None
         (long if v["seconds"] and v["seconds"] > LONG_MINUTES * 60 else short).append(v)
     dropped = []
+    last_chance = now - timedelta(hours=LOOKBACK_HOURS - NEXT_RUN_HOURS)       # older ones are gone tomorrow
     if len(short) > MAX_VIDEOS:
         held, short = short[MAX_VIDEOS:], short[:MAX_VIDEOS]
-        last_chance = now - timedelta(hours=LOOKBACK_HOURS - NEXT_RUN_HOURS)   # older ones are gone tomorrow
         dropped = [v for v in held if v["published"] < last_chance]
         if len(held) > len(dropped):
             problems.append(f"{len(held) - len(dropped)} videos postponed to next run (MAX_VIDEOS={MAX_VIDEOS})")
@@ -426,6 +427,10 @@ def prepare(state: dict) -> int:
             failed.pop(v["id"], None)
             problems.append(f"Gemini can't process: {v['author']} — {v['title']} https://youtu.be/{v['id']} "
                             f"({fmt_duration(v['seconds'])}; {err})")
+        elif v["published"] < last_chance:                # e.g. Gemini quota ran out, too old to retry
+            done[v["id"]] = now.date().isoformat()
+            failed.pop(v["id"], None)
+            dropped.append(v)
         else:
             failed[v["id"]] = failed.get(v["id"], 0) + 1
             tail = "giving up" if failed[v["id"]] >= MAX_ATTEMPTS else "will retry next run"

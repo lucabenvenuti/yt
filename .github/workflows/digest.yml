@@ -26,6 +26,8 @@ jobs:
       - name: Run
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}                     # optional; default in digest.py
+          GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}   # optional; default in digest.py
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}   # optional; falls back to GEMINI_API_KEY
           SCHEDULE: ${{ github.event.schedule }}
         run: |

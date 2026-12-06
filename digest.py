@@ -40,8 +40,10 @@ LOW_PRIORITY_DROP = re.compile(r"recap", re.I)
 MAX_ATTEMPTS = 3                                         # runs per video before giving up
 NEXT_RUN_HOURS = 26                                      # next daily run is ~24 h later (+2 h margin)
 PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minute
-MODELS = [m for m in (os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
-                      os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")) if m]
+# Model names come from the GEMINI_MODEL / GEMINI_FALLBACK_MODEL secrets; a missing or empty
+# secret falls back to the default here, so the digest never runs without a model.
+MODELS = list(dict.fromkeys(m.strip() for m in (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
+                                                 os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-2.5-flash") if m.strip()))
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
 PROMPT = (
     "Summarize this video in ENGLISH (even if it is spoken in Italian) in about 2,000 characters, "

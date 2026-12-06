@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -36,12 +36,19 @@ jobs:
             "35 5 * * *"|"35 6 * * *") python -u digest.py send --at 08:00 ;;
             *) python -u digest.py ;;
           esac
+      - name: Record failure for the feed
+        if: failure() && github.event.schedule != '0 4 * * *' && github.event.schedule != '0 5 * * *'   # not the 06:00 run: 08:00 retries it
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          d=$(TZ=Europe/Berlin date +%F)
+          [ -f "digests/$d.html" ] || echo "$RUN_URL" > "digests/$d.failed"
       - name: Save state and digest
         if: always()
         run: |
           git config user.name digest-bot
           git config user.email digest-bot@users.noreply.github.com
-          git add state.json digests || true
+          git add -A state.json digests || true
           git diff --cached --quiet && exit 0
           git commit -m "digest $(date +%F) ${{ github.event.schedule || 'manual' }}"
           # Merge with anything pushed meanwhile (keeps this run's files on conflict), retry on races.

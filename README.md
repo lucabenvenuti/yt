@@ -62,3 +62,6 @@ Every daily digest is also published as one RSS item per day (same HTML as the e
 https://lucabenvenuti.github.io/yt/feed.xml — built by `feed.py` and `.github/workflows/feed.yml` (GitHub Pages).
 The weekly films & series email is published the same way, one item per Saturday:
 https://lucabenvenuti.github.io/yt/films.xml
+
+If a daily or weekly run fails, the feed shows a "⚠️ … run failed" item with a link to the run log
+instead of silently missing that day. Publishing to GitHub Pages is retried up to 3 times.

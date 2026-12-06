@@ -41,9 +41,29 @@ def build(folder: str, name: str, title: str, desc: str, keep: int, since: str, 
     released = lambda day: day < now.strftime("%Y-%m-%d") or (day == now.strftime("%Y-%m-%d") and now.hour >= hour)
     files = sorted((p for p in (ROOT / folder).glob("????-??-??.html")
                     if p.stem >= cutoff and released(p.stem)), reverse=True)
+    # A run that failed leaves DATE.failed (with the log link) when no DATE.html was made:
+    # publish a short warning item instead, so a missing day is never silent.
+    failed = [p for p in (ROOT / folder).glob("????-??-??.failed")
+              if p.stem >= cutoff and released(p.stem) and not (ROOT / folder / f"{p.stem}.html").exists()]
+    files = sorted(files + failed, key=lambda p: p.stem, reverse=True)
     (SITE / folder).mkdir(parents=True, exist_ok=True)
     items, links = [], []
     for p in files:
+        if p.suffix == ".failed":
+            log = p.read_text().strip()
+            t = f"⚠️ {title} {p.stem}: run failed"
+            body = (f"<p><b>Today's run failed</b>, so there is no {html.escape(title)} for {p.stem}.</p>"
+                    f'<p>Run log: <a href="{html.escape(log)}">{html.escape(log)}</a></p>'
+                    "<p>Videos that were not summarized are retried on the next run, or listed there "
+                    "if they are too old.</p>")
+            url = log
+            when = datetime.strptime(p.stem, "%Y-%m-%d").replace(hour=hour, tzinfo=TZ)
+            items.append(
+                f"<item><title>{html.escape(t)}</title><link>{html.escape(url)}</link>"
+                f'<guid isPermaLink="false">{folder}-{p.stem}-failed</guid><pubDate>{format_datetime(when)}</pubDate>'
+                f"<content:encoded><![CDATA[{body}]]></content:encoded></item>")
+            links.append(f'<li><a href="{html.escape(url)}">{html.escape(t)}</a></li>')
+            continue
         shutil.copy(p, SITE / folder / p.name)
         t, body = parts(p.read_text())
         url = f"{BASE}/{folder}/{p.name}"

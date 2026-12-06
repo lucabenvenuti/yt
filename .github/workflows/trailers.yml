@@ -11,8 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -24,12 +24,19 @@ jobs:
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}                     # optional; default in digest.py
           GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}   # optional; default in digest.py
         run: python -u trailers.py
+      - name: Record failure for the feed
+        if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          d=$(TZ=Europe/Berlin date +%F)
+          [ -f "trailers/$d.html" ] || echo "$RUN_URL" > "trailers/$d.failed"
       - name: Save state
         if: always()
         run: |
           git config user.name digest-bot
           git config user.email digest-bot@users.noreply.github.com
-          git add trailers_state.json trailers || true
+          git add -A trailers_state.json trailers || true
           git diff --cached --quiet && exit 0
           git commit -m "weekly films & series $(date +%F)"
           for i in 1 2 3 4 5; do

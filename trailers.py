@@ -214,6 +214,22 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list) ->
                     + ([f"  First impression: {x['verdict']}"] if x.get("verdict") else [])
                     + [f"  {link}", ""])
 
+    # "In this issue": titles + IMDb rating, best first (unrated last), no links; films and series separate.
+    def best_first(group):
+        return sorted(group, key=lambda i: (i["imdb"] is None, -(i["imdb"][0] if i["imdb"] else 0)))
+    rate = lambda i: f"IMDb ★ {i['imdb'][0]:.1f}" if i["imdb"] else "no IMDb rating yet"
+    toc = []
+    for title, group in (("🎬 Films", movies), ("📺 Series", series)):
+        if group:
+            toc.append(f'<p style="{ST["p"]}margin-top:6px;"><b>{title}</b></p><ul style="{ST["ul"]}">' + "".join(
+                f'<li style="{ST["li"]}">{e(i["title"])} <span style="{ST["muted"]}">· {rate(i)}</span></li>'
+                for i in best_first(group)) + "</ul>")
+            text.append(f"IN THIS ISSUE — {title.split(' ', 1)[1].upper()}")
+            text.extend(f"  {i['title']} · {rate(i)}" for i in best_first(group))
+            text.append("")
+    if toc:
+        parts.append(box(f'<h3 style="{ST["h3"]}">In this issue</h3>' + "".join(toc)))
+
     for title, group in (("🎬 Films", movies), ("📺 Series", series)):
         if group:
             parts.append(f'<h3 style="{ST["h3"]}margin:22px 0 10px;font-size:20px;">{title}</h3>')

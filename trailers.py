@@ -21,6 +21,7 @@ REGIONS = ("US", "IT")
 DAYS_BACK, DAYS_AHEAD = 7, 14                      # window around today for releases
 MAX_MOVIES = int(os.getenv("TRAILER_MAX_MOVIES", "25"))
 MAX_SERIES = int(os.getenv("TRAILER_MAX_SERIES", "15"))
+MIN_VOTES = int(os.getenv("TRAILER_MIN_VOTES", "1000"))  # fewer IMDb votes rank below well-voted titles
 SKIP_TV_GENRES = {10763, 10764, 10766, 10767}      # news, reality, soap, talk shows
 DATE_TYPES = {2: "limited cinema", 3: "cinema", 4: "digital", 5: "DVD/Blu-ray"}
 FLAG = {"US": "🇺🇸 USA", "IT": "🇮🇹 Italy"}
@@ -214,9 +215,8 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list) ->
                     + ([f"  First impression: {x['verdict']}"] if x.get("verdict") else [])
                     + [f"  {link}", ""])
 
-    # "In this issue": titles + IMDb rating, best first (unrated last), no links; films and series separate.
-    def best_first(group):
-        return sorted(group, key=lambda i: (i["imdb"] is None, -(i["imdb"][0] if i["imdb"] else 0)))
+    # "In this issue": titles + IMDb rating in the same order as the cards (see rank()), no links.
+    best_first = lambda group: group
     rate = lambda i: f"IMDb ★ {i['imdb'][0]:.1f}" if i["imdb"] else "no IMDb rating yet"
     toc = []
     for title, group in (("🎬 Films", movies), ("📺 Series", series)):
@@ -246,6 +246,16 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list) ->
     page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(subject)}</title></head><body style="{ST["body"]}"><div style="{ST["wrap"]}">{"".join(parts)}</div></body></html>')
     return subject, "\n".join(text), page
+
+
+def rank(group: list, today: date) -> list:
+    """IMDb best first: titles with >= MIN_VOTES votes, then rated titles with fewer votes,
+    then unrated titles by release date."""
+    def key(i):
+        if not i["imdb"]:
+            return (2, window_event(i, today) or "9999", 0)
+        return (0 if i["imdb"][1] >= MIN_VOTES else 1, "", -i["imdb"][0])
+    return sorted(group, key=key)
 
 
 def window_event(i: dict, today: date) -> str | None:
@@ -286,8 +296,8 @@ def main() -> int:
         problems.append(err)
     for i in items:
         i["imdb"] = ratings.get(i["imdb_id"])
-    movies = sorted((i for i in items if i["kind"] == "movie"), key=lambda i: window_event(i, today))
-    series = sorted((i for i in items if i["kind"] == "tv"), key=lambda i: window_event(i, today))
+    movies = rank([i for i in items if i["kind"] == "movie"], today)   # films first, then series
+    series = rank([i for i in items if i["kind"] == "tv"], today)
     print(f"{len(movies)} films, {len(series)} series")
     if DRY:
         for i in movies + series:

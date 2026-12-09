@@ -65,3 +65,7 @@ https://lucabenvenuti.github.io/yt/films.xml
 
 If a daily or weekly run fails, the feed shows a "⚠️ … run failed" item with a link to the run log
 instead of silently missing that day. Publishing to GitHub Pages is retried up to 3 times.
+
+Old issues stay online: the feeds keep the last 30 days (daily) and 120 days (weekly), but every
+issue's web page stays published and listed on https://lucabenvenuti.github.io/yt/, so links
+never break. All pages ask search engines not to index them.

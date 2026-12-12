@@ -84,13 +84,17 @@ def save_state(s: dict) -> None:
 
 # ---------- discovery ----------
 def http_get(url: str, tries: int = 3, headers: dict | None = None) -> bytes:
+    """GET with retries for temporary problems: network errors, 429 and 5xx (e.g. 503).
+    Other HTTP errors (404 etc.) are real answers and are raised at once."""
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers={**UA, **(headers or {})})
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.read()
-        except urllib.error.HTTPError:
-            raise                                           # real answer (e.g. 404): don't retry
+        except urllib.error.HTTPError as e:
+            if (e.code != 429 and e.code < 500) or i == tries - 1:
+                raise
+            time.sleep(10 * (i + 1))                        # 10 s, then 20 s
         except Exception:
             if i == tries - 1:
                 raise
@@ -158,10 +162,23 @@ def channel_videos(channel_id: str) -> list[dict]:
     # UULF = long-form uploads only: no Shorts, no livestreams. All 15 latest entries are used.
     try:
         return parse_feed(http_get(f"https://www.youtube.com/feeds/videos.xml?playlist_id=UULF{channel_id[2:]}"))
-    except urllib.error.HTTPError as e:                     # missing playlist; network errors propagate
-        print(f"  UULF feed failed for {channel_id} ({e}); using full channel feed")
+    except urllib.error.HTTPError as e:
+        if e.code not in (400, 404):                        # YouTube overloaded (5xx): don't hammer it further
+            raise
+        print(f"  UULF feed missing for {channel_id} ({e}); using full channel feed")
     videos = parse_feed(http_get(f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"))
     return [v for v in videos if not is_short(v["id"])]
+
+
+def channel_names() -> dict[str, str]:
+    """{channel id: name} from the '# Name' comments in channels.txt, for readable problems."""
+    out = {}
+    for line in (ROOT / "channels.txt").read_text().splitlines():
+        url, _, name = line.partition("#")
+        url = url.strip().rstrip("/")
+        if url and name.strip():
+            out[url.split("/")[-1]] = name.strip()
+    return out
 
 
 def read_channels() -> list[str]:
@@ -372,19 +389,39 @@ def prepare(state: dict) -> int:
         print(f"Cannot reach youtube.com ({e}). Check /etc/hosts, VPN, proxy or content blockers.")
         return 1
 
-    found, problems = {}, []
+    found, problems, errors = {}, [], {}
+    names = channel_names()
+
+    def scan(ch: str) -> None:
+        for v in channel_videos(ch):
+            v["low"] = ch in LOW_PRIORITY
+            if v["low"] and (not LOW_PRIORITY_KEEP.search(v["title"]) or LOW_PRIORITY_DROP.search(v["title"])):
+                continue                                    # e.g. Netflix recaps, sports, promos
+            if v["published"] >= cutoff and v["id"] not in done and failed.get(v["id"], 0) < MAX_ATTEMPTS:
+                found[v["id"]] = v
+
     for ch in channels:
         try:
-            for v in channel_videos(ch):
-                v["low"] = ch in LOW_PRIORITY
-                if v["low"] and (not LOW_PRIORITY_KEEP.search(v["title"]) or LOW_PRIORITY_DROP.search(v["title"])):
-                    continue                                # e.g. Netflix recaps, sports, promos
-                if v["published"] >= cutoff and v["id"] not in done and failed.get(v["id"], 0) < MAX_ATTEMPTS:
-                    found[v["id"]] = v
+            scan(ch)
         except Exception as e:
-            problems.append(f"Feed failed for channel {ch}: {e}")
-    print(f"{len(channels)} channels, {len(found)} new videos, {len(problems)} feed errors")
-    if len(problems) == len(channels):
+            errors[ch] = e
+    # Second pass: YouTube's 503s usually come in short bursts, so retry the failed channels once
+    # after a pause (skipped if most channels failed: then YouTube is down and waiting won't help).
+    if errors and len(errors) <= max(3, len(channels) // 4):
+        print(f"{len(errors)} feeds failed; retrying them in 60 s")
+        time.sleep(60)
+        for ch in list(errors):
+            try:
+                scan(ch)
+                del errors[ch]
+            except Exception as e:
+                errors[ch] = e
+    for ch, e in errors.items():
+        problems.append(f"Feed failed for {names.get(ch, ch)}: {e}. Checked again tomorrow; "
+                        f"its videos stay in the {LOOKBACK_HOURS}-hour window, so nothing is lost "
+                        f"unless it fails again tomorrow.")
+    print(f"{len(channels)} channels, {len(found)} new videos, {len(errors)} feed errors")
+    if len(errors) == len(channels):
         print("\n".join(problems))
         return 1                                            # job fails -> GitHub notifies you
 

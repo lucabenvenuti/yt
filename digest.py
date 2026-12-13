@@ -43,7 +43,7 @@ PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minu
 # Model names come from the GEMINI_MODEL / GEMINI_FALLBACK_MODEL secrets; a missing or empty
 # secret falls back to the default here, so the digest never runs without a model.
 MODELS = list(dict.fromkeys(m.strip() for m in (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-                                                 os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-2.5-flash") if m.strip()))
+                                                 os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-3.1-flash-lite") if m.strip()))
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
 PROMPT = (
     "Summarize this video in ENGLISH (even if it is spoken in Italian) in about 2,000 characters, "
@@ -193,8 +193,8 @@ def read_channels() -> list[str]:
 # ---------- summarization ----------
 EXHAUSTED: set[str] = set()                                 # models whose daily quota ran out this run
 
-def summarize(client, vid: str) -> tuple[str | None, str | None]:
-    """Returns (summary, error). Never raises."""
+def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
+    """Returns (summary, error, model used). Never raises."""
     from google.genai import errors, types
 
     last = "daily Gemini quota used up" if all(m in EXHAUSTED for m in MODELS) else "unknown error"
@@ -214,8 +214,8 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
                 )
                 text = (r.text or "").strip()
                 if len(text) >= 300:
-                    print(f"  done with {model}")
-                    return text, None
+                    print(f"  done with {'main' if model == MODELS[0] else 'backup'} model")
+                    return text, None, model
                 last = f"{model}: empty/short response"
                 break                                       # try next model
             except errors.ClientError as e:                 # 4xx
@@ -228,14 +228,14 @@ def summarize(client, vid: str) -> tuple[str | None, str | None]:
                     continue
                 if e.code in (400, 404):                    # unknown model / rejected -> try next model
                     break
-                return None, last                           # private/removed/too long
+                return None, last, None                     # private/removed/too long
             except errors.ServerError as e:                 # 5xx overloaded
                 last = f"{model}: {e.code} {e.message}"
                 time.sleep(30 * (attempt + 1))
             except Exception as e:                          # network, timeout
                 last = f"{model}: {e}"
                 time.sleep(30)
-    return None, last
+    return None, last, None
 
 
 # ---------- rendering ----------
@@ -306,7 +306,8 @@ def md_to_text(md: str) -> str:
     return re.sub(r"^(\s*)[*+]\s+", r"\1• ", re.sub(r"^(\s*)-\s+", r"\1• ", t, flags=re.M), flags=re.M)
 
 
-def render(day: str, summaries: list, long: list, problems: list, dropped: list = ()) -> tuple[str, str, str, str]:
+def render(day: str, summaries: list, long: list, problems: list, dropped: list = (),
+           used: dict | None = None) -> tuple[str, str, str, str]:
     """Returns (subject, markdown file, plain-text email part, html)."""
     subject = f"YouTube digest {day} · {len(summaries)} summaries" + (f" · {len(long)} long videos" if long else "")
 
@@ -324,6 +325,12 @@ def render(day: str, summaries: list, long: list, problems: list, dropped: list 
             f"- {v['author']} — {v['title']} ({fmt_duration(v['seconds'])}) https://youtu.be/{v['id']}" for v in dropped) + "\n")
     if problems:
         md.append("### Problems\n" + "\n".join(f"- {p}" for p in problems) + "\n")
+    # e.g. "Models: 12/13 videos with gemini-3.5-flash-lite · 1/13 with gemini-3.1-flash-lite"
+    models_line = ("Models: " + " · ".join(f"{n}/{len(summaries)} videos with {m}"
+                                            for m, n in sorted((used or {}).items(), key=lambda x: -x[1]))
+                   if summaries and used else "")
+    if models_line:
+        md.append(f"_{models_line}_\n")
     text = "\n".join(md)
 
     e = lambda x: html.escape(x or "")
@@ -361,6 +368,8 @@ def render(day: str, summaries: list, long: list, problems: list, dropped: list 
     if problems:
         parts.append(box(f'<h3 style="{ST["h3"]}">Problems</h3><div style="{ST["muted"]}">'
                          + md_to_html("\n".join(f"- {p}" for p in problems)) + "</div>"))
+    if models_line:
+        parts.append(f'<p style="{ST["muted"]}text-align:center;margin:4px 0 0;">{e(models_line)}</p>')
     page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(subject)}</title></head><body style="{ST["body"]}"><div style="{ST["wrap"]}">{"".join(parts)}</div></body></html>')
     return subject, text, md_to_text(text), page
@@ -451,14 +460,15 @@ def prepare(state: dict) -> int:
     from google.genai import types
     client = genai.Client(http_options=types.HttpOptions(timeout=600_000))  # ms; reads GEMINI_API_KEY
 
-    summaries = []
+    summaries, used = [], {}
     for i, v in enumerate(short):
         if i:
             time.sleep(PAUSE_SECONDS)
         print(f"Summarizing {v['id']} {v['title']}")
-        summary, err = summarize(client, v["id"])
+        summary, err, model = summarize(client, v["id"])
         if summary:
             summaries.append((v, summary))
+            used[model] = used.get(model, 0) + 1
             done[v["id"]] = now.date().isoformat()
             failed.pop(v["id"], None)
         elif err and ": 400 " in err:                      # Gemini rejects this video: retrying won't help
@@ -477,7 +487,7 @@ def prepare(state: dict) -> int:
     for v in long + dropped:
         done[v["id"]] = now.date().isoformat()              # listed once, never summarized
 
-    subject, text, plain, page = render(day, summaries, long, problems, dropped)
+    subject, text, plain, page = render(day, summaries, long, problems, dropped, used)
     DIGESTS.mkdir(exist_ok=True)
     (DIGESTS / f"{day}.md").write_text(text)
     (DIGESTS / f"{day}.html").write_text(page)

@@ -148,11 +148,11 @@ def enrich(items: list) -> tuple[dict, str | None]:
                 r = client.models.generate_content(
                     model=model, contents=PROMPT + json.dumps(payload, ensure_ascii=False),
                     config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.3))
-                return json.loads(r.text), None
+                return json.loads(r.text), None, model
             except Exception as e:
                 last = f"{model}: {e}"
                 time.sleep(20)
-    return {}, last
+    return {}, last, None
 
 
 # ---------- rendering ----------
@@ -181,7 +181,8 @@ def lines(i: dict) -> list[tuple[str, str]]:
     return rows
 
 
-def render(day: str, movies: list, series: list, extra: dict, problems: list) -> tuple[str, str, str]:
+def render(day: str, movies: list, series: list, extra: dict, problems: list,
+           model: str | None = None) -> tuple[str, str, str]:
     ST, e = d.ST, lambda s: html.escape(str(s or ""))
     subject = f"🎬 Weekly films & series · {fdate(day)} · {len(movies)} films · {len(series)} series"
     box = lambda inner: f'<div style="{ST["box"]}">{inner}</div>'
@@ -242,6 +243,9 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list) ->
         parts.append(box(f'<h3 style="{ST["h3"]}">Problems</h3><div style="{ST["muted"]}">'
                          + d.md_to_html("\n".join(f"- {p}" for p in problems)) + "</div>"))
         text += ["PROBLEMS"] + [f"- {p}" for p in problems]
+    if model:
+        parts.append(f'<p style="{ST["muted"]}">Plots and first impressions written by {e(model)}.</p>')
+        text.append(f"Plots and first impressions written by {model}.")
     parts.append(f'<p style="{ST["muted"]}">Data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>')
     page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(subject)}</title></head><body style="{ST["body"]}"><div style="{ST["wrap"]}">{"".join(parts)}</div></body></html>')
@@ -304,11 +308,11 @@ def main() -> int:
             print(f"  {i['kind']:5} {window_event(i, today)}  {i['title']}  | " + " | ".join(f"{k}: {v}" for k, v in lines(i)))
         return 0
 
-    extra, err = enrich(items) if items else ({}, None)
+    extra, err, model = enrich(items) if items else ({}, None, None)
     if err:
         problems.append(f"Short plots/verdicts unavailable, showing TMDB plots ({err})")
     day = today.isoformat()
-    subject, text, page = render(day, movies, series, extra, problems)
+    subject, text, page = render(day, movies, series, extra, problems, model)
     OUT.mkdir(exist_ok=True)
     (OUT / f"{day}.html").write_text(page)
     d.send_email(subject, text, page)

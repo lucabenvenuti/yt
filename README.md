@@ -73,3 +73,7 @@ never break. All pages ask search engines not to index them.
 New videos are found with the YouTube Data API (`YOUTUBE_API_KEY`, about 45 of 10,000 free units a day);
 the RSS feeds are only used as a backup. To rebuild today's digest by hand: Actions → YouTube digest →
 Run workflow → tick "Rebuild today's digest from scratch".
+
+Weekly films & series: films already out in the past 7 days (USA or Italy) appear once when first out
+in cinemas or digitally and once more when first out on DVD/Blu-ray (25 entries max). Brand-new
+series (15 max) plus up to 5 new seasons of series rated 8.0+ on IMDb.

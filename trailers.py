@@ -1,7 +1,8 @@
-"""Weekly films & series digest (Saturdays): TMDB -> short plots -> HTML email.
+"""Weekly films & series digest (Saturdays): TMDB -> short plots -> HTML page for the RSS feed.
 
-New and upcoming films (cinema/digital, USA + Italy) and new series on streaming, with plot,
-genres, cast, release dates, where to watch and a trailer link. No video is processed.
+Films out this week in the USA or Italy: once when first out in cinemas or digitally, once more
+when first out on DVD/Blu-ray. Brand-new series on streaming, plus new seasons of series rated
+8.0+ on IMDb. With plot, cast, release dates, where to watch and a trailer link.
 
   python trailers.py            # build and send
   python trailers.py --dry-run  # only list what would be included (no Gemini, no email)
@@ -18,9 +19,13 @@ STATE = d.ROOT / "trailers_state.json"
 OUT = d.ROOT / "trailers"
 DRY = "--dry-run" in sys.argv
 REGIONS = ("US", "IT")
-DAYS_BACK, DAYS_AHEAD = 7, 14                      # window around today for releases
-MAX_MOVIES = int(os.getenv("TRAILER_MAX_MOVIES", "25"))
-MAX_SERIES = int(os.getenv("TRAILER_MAX_SERIES", "15"))
+DAYS_BACK = 7                                      # "this week" = the 7 days up to the issue (already out)
+SERIES_AHEAD = 7                                   # brand-new series: also premieres in the next 7 days
+MAX_MOVIES = int(os.getenv("TRAILER_MAX_MOVIES", "25"))     # cinema/digital + disc entries together
+MAX_SERIES = int(os.getenv("TRAILER_MAX_SERIES", "15"))     # brand-new series
+MAX_SEASONS = int(os.getenv("TRAILER_MAX_SEASONS", "5"))    # new seasons, on top of MAX_SERIES
+SEASON_MIN_IMDB = float(os.getenv("TRAILER_SEASON_MIN_IMDB", "8.0"))
+RELEASE_TYPES, DISC_TYPE = (2, 3, 4), 5            # limited cinema, cinema, digital | DVD/Blu-ray
 MIN_VOTES = int(os.getenv("TRAILER_MIN_VOTES", "1000"))  # fewer IMDb votes rank below well-voted titles
 SKIP_TV_GENRES = {10763, 10764, 10766, 10767}      # news, reality, soap, talk shows
 DATE_TYPES = {2: "limited cinema", 3: "cinema", 4: "digital", 5: "DVD/Blu-ray"}
@@ -45,23 +50,21 @@ def tmdb(path: str, **params) -> dict:
     return json.loads(d.http_get(url, headers=headers))
 
 
-def discover(today: date, seen: dict) -> tuple[list, list]:
-    a = (today - timedelta(days=DAYS_BACK)).isoformat()
-    movies, series = {}, {}
+def candidates(path: str, pages: int, **params) -> list[dict]:
+    """TMDB discover results for the USA and Italy, most popular first."""
+    out = {}
     for r in REGIONS:
-        for page in (1, 2):
-            for m in tmdb("discover/movie", region=r, page=page, sort_by="popularity.desc", include_adult="false",
-                          with_release_type="2|3|4", **{"release_date.gte": a,
-                          "release_date.lte": (today + timedelta(days=DAYS_AHEAD)).isoformat()})["results"]:
-                movies.setdefault(m["id"], m)
-            for t in tmdb("discover/tv", watch_region=r, page=page, sort_by="popularity.desc", include_adult="false",
-                          with_watch_monetization_types="flatrate", **{"first_air_date.gte": a,
-                          "first_air_date.lte": (today + timedelta(days=7)).isoformat()})["results"]:
-                if not SKIP_TV_GENRES & set(t.get("genre_ids", [])):
-                    series.setdefault(t["id"], t)
-    pick = lambda pool, kind, n: [x for x in sorted(pool.values(), key=lambda x: -x.get("popularity", 0))
-                                  if f"{kind}:{x['id']}" not in seen][:n]
-    return pick(movies, "movie", MAX_MOVIES), pick(series, "tv", MAX_SERIES)
+        rp = {"region": r} if path == "discover/movie" else {"watch_region": r, "with_watch_monetization_types": "flatrate"}
+        for page in range(1, pages + 1):
+            for x in tmdb(path, page=page, sort_by="popularity.desc", include_adult="false", **rp, **params)["results"]:
+                out.setdefault(x["id"], x)
+    return sorted(out.values(), key=lambda x: -x.get("popularity", 0))
+
+
+def first_of(i: dict, types: tuple) -> tuple[str, int] | None:
+    """Earliest (date, type) among the given release types in the USA or Italy."""
+    ds = [(day, t) for r in REGIONS for t, day in i["dates"].get(r, {}).items() if t in types]
+    return min(ds) if ds else None
 
 
 def details(kind: str, id_: int) -> dict:
@@ -176,8 +179,11 @@ def lines(i: dict) -> list[tuple[str, str]]:
             parts.append("on " + ", ".join(i["providers"][r]))
         if parts:
             rows.append((FLAG[r], " · ".join(parts)))
+    if i.get("event") == "season":
+        rows.append(("New season", f"Season {i['season']} from {fdate(i['event_date'])}"))
     if i["kind"] == "tv" and i["first"]:
-        rows.append(("Premiere", fdate(i["first"]) + (f" ({', '.join(i['networks'])})" if i["networks"] else "")))
+        rows.append(("Series premiere" if i.get("event") == "season" else "Premiere",
+                     fdate(i["first"]) + (f" ({', '.join(i['networks'])})" if i["networks"] else "")))
     return rows
 
 
@@ -187,7 +193,7 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list,
     subject = f"🎬 Weekly films & series · {fdate(day)} · {len(movies)} films · {len(series)} series"
     box = lambda inner: f'<div style="{ST["box"]}">{inner}</div>'
     parts = [f'<h1 style="{ST["h1"]}">🎬 Films &amp; series of the week</h1>'
-             f'<p style="{ST["sub"]}">{datetime.strptime(day, "%Y-%m-%d"):%A %d %B %Y} · new and upcoming in the USA and Italy</p>']
+             f'<p style="{ST["sub"]}">{datetime.strptime(day, "%Y-%m-%d"):%A %d %B %Y} · out this week in the USA and Italy</p>']
     text = [subject, ""]
 
     def card(i):
@@ -207,12 +213,12 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list,
         links = (f'<a style="{ST["a"]}" href="https://youtu.be/{i["trailer"]}">▶ Trailer</a> · ' if i["trailer"] else "") + \
                 (f'<a style="{ST["a"]}" href="https://www.imdb.com/title/{i["imdb_id"]}/">IMDb</a> · ' if i["imdb_id"] else "") + \
                 f'<a style="{ST["a"]}" href="https://www.themoviedb.org/{i["kind"]}/{i["id"]}">Details</a>'
-        parts.append(box(f'{poster}<div style="{ST["ch"]}">{"Film" if i["kind"] == "movie" else "Series"}</div>'
+        parts.append(box(f'{poster}<div style="{ST["ch"]}">{e(i.get("label") or ("Film" if i["kind"] == "movie" else "Series"))}</div>'
                          f'<h2 style="{ST["h2"]}"><a style="{ST["h2a"]}" href="{link}">{e(i["title"])}</a>{orig}</h2>'
                          f'<div style="{ST["meta"]}">{e(meta)}</div><p style="{ST["p"]}">{e(plot)}</p>'
                          f'<ul style="{ST["ul"]}">{rows}</ul>{verdict}<div style="{ST["meta"]}">{links}</div>'
                          f'<div style="clear:both"></div>'))
-        text.extend([f"• {i['title']} ({meta})", f"  {plot}"] + [f"  {k}: {v}" for k, v in lines(i)]
+        text.extend([f"• {name(i)} ({meta})", f"  {plot}"] + [f"  {k}: {v}" for k, v in lines(i)]
                     + ([f"  First impression: {x['verdict']}"] if x.get("verdict") else [])
                     + [f"  {link}", ""])
 
@@ -223,10 +229,10 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list,
     for title, group in (("🎬 Films", movies), ("📺 Series", series)):
         if group:
             toc.append(f'<p style="{ST["p"]}margin-top:6px;"><b>{title}</b></p><ul style="{ST["ul"]}">' + "".join(
-                f'<li style="{ST["li"]}">{e(i["title"])} <span style="{ST["muted"]}">· {rate(i)}</span></li>'
+                f'<li style="{ST["li"]}">{e(name(i))} <span style="{ST["muted"]}">· {rate(i)}</span></li>'
                 for i in best_first(group)) + "</ul>")
             text.append(f"IN THIS ISSUE — {title.split(' ', 1)[1].upper()}")
-            text.extend(f"  {i['title']} · {rate(i)}" for i in best_first(group))
+            text.extend(f"  {name(i)} · {rate(i)}" for i in best_first(group))
             text.append("")
     if toc:
         parts.append(box(f'<h3 style="{ST["h3"]}">In this issue</h3>' + "".join(toc)))
@@ -252,27 +258,23 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list,
     return subject, "\n".join(text), page
 
 
-def rank(group: list, today: date) -> list:
+def rank(group: list) -> list:
     """IMDb best first: titles with >= MIN_VOTES votes, then rated titles with fewer votes,
     then unrated titles by release date."""
     def key(i):
         if not i["imdb"]:
-            return (2, window_event(i, today) or "9999", 0)
+            return (2, i.get("event_date") or "9999", 0)
         return (0 if i["imdb"][1] >= MIN_VOTES else 1, "", -i["imdb"][0])
     return sorted(group, key=key)
 
 
-def window_event(i: dict, today: date) -> str | None:
-    """Earliest US/IT release (cinema, digital, disc) or series premiere inside this week's window."""
-    a, b = (today - timedelta(days=DAYS_BACK)).isoformat(), (today + timedelta(days=DAYS_AHEAD)).isoformat()
-    ds = [day for r in REGIONS for day in i["dates"].get(r, {}).values()] + ([i["first"]] if i["kind"] == "tv" else [])
-    ds = sorted(x for x in ds if x and a <= x <= b)
-    return ds[0] if ds else None
-
-
-def is_new(i: dict, today: date) -> bool:
-    """Skip re-releases of old titles: first release within the last year and an event in the window."""
-    return bool(i["first"]) and i["first"] >= (today - timedelta(days=365)).isoformat() and bool(window_event(i, today))
+def name(i: dict) -> str:
+    """Title as listed, with the reason it is in the issue when that is not obvious."""
+    if i.get("event") == "disc":
+        return f"{i['title']} (DVD/Blu-ray)"
+    if i.get("event") == "season":
+        return f"{i['title']} (season {i['season']})"
+    return i["title"]
 
 
 def main() -> int:
@@ -281,31 +283,102 @@ def main() -> int:
         return 1
     seen = json.loads(STATE.read_text()) if STATE.exists() else {}
     today = datetime.now(d.TZ).date()
-    problems = []
+    a, b = (today - timedelta(days=DAYS_BACK)).isoformat(), today.isoformat()
+    ahead = (today + timedelta(days=SERIES_AHEAD)).isoformat()
+    year_ago = (today - timedelta(days=365)).isoformat()
+    problems, cache = [], {}
+
+    def get(kind: str, id_: int) -> dict | None:
+        if (kind, id_) not in cache:
+            try:
+                cache[(kind, id_)] = details(kind, id_)
+            except Exception as ex:
+                problems.append(f"TMDB details failed for {kind} {id_}: {ex}")
+                cache[(kind, id_)] = None
+        return cache[(kind, id_)]
+
     try:
-        movies, series = discover(today, seen)
+        # Films out this week: once at the first cinema/digital release, once at the first disc release.
+        pool = [(x, "release") for x in candidates("discover/movie", 2, with_release_type="2|3|4",
+                                                   **{"release_date.gte": a, "release_date.lte": b})]
+        pool += [(x, "disc") for x in candidates("discover/movie", 2, with_release_type=str(DISC_TYPE),
+                                                 **{"release_date.gte": a, "release_date.lte": b})]
+        pool.sort(key=lambda p: -p[0].get("popularity", 0))
+        films = []
+        for x, ev in pool:
+            key = f"movie:{x['id']}:{ev}"
+            if len(films) >= MAX_MOVIES or key in seen or any(f["key"] == key for f in films):
+                continue
+            raw = get("movie", x["id"])
+            if not raw:
+                continue
+            i = facts("movie", raw)
+            first = first_of(i, RELEASE_TYPES if ev == "release" else (DISC_TYPE,))
+            if not first or not a <= first[0] <= b or not i["first"] or i["first"] < year_ago:
+                continue                                    # not first out this week, or an old film's reissue
+            how = {2: "in cinemas", 3: "in cinemas", 4: "digital / streaming", 5: "new on DVD/Blu-ray"}[first[1]]
+            i.update(key=key, event=ev, event_date=first[0], label=f"Film · {how}")
+            films.append(i)
+
+        # Brand-new series (as before).
+        series = []
+        for x in candidates("discover/tv", 2, **{"first_air_date.gte": a, "first_air_date.lte": ahead}):
+            if len(series) >= MAX_SERIES:
+                break
+            if SKIP_TV_GENRES & set(x.get("genre_ids", [])) or f"tv:{x['id']}" in seen:
+                continue
+            raw = get("tv", x["id"])
+            if not raw:
+                continue
+            i = facts("tv", raw)
+            if i["first"] and a <= i["first"] <= ahead:
+                i.update(event="new", event_date=i["first"], label="Series · new")
+                series.append(i)
+
+        # New seasons out this week of existing series (kept only if rated 8.0+ on IMDb, see below).
+        season_cands, checked = [], 0
+        for x in candidates("discover/tv", 3, **{"air_date.gte": a, "air_date.lte": b}):
+            if checked >= 60:
+                break
+            if SKIP_TV_GENRES & set(x.get("genre_ids", [])) or (x.get("first_air_date") or "9999") >= a:
+                continue                                    # talk shows etc., or brand-new (handled above)
+            checked += 1
+            raw = get("tv", x["id"])
+            if not raw:
+                continue
+            new = [z for z in raw.get("seasons", []) if (z.get("season_number") or 0) >= 2
+                   and z.get("air_date") and a <= z["air_date"] <= b]
+            if not new:
+                continue
+            z = max(new, key=lambda z: z["season_number"])
+            key = f"tv:{x['id']}:s{z['season_number']}"
+            if key in seen:
+                continue
+            i = facts("tv", raw)
+            i.update(key=key, event="season", event_date=z["air_date"], season=z["season_number"],
+                     label=f"Series · new season {z['season_number']}")
+            if z.get("overview"):
+                i["overview"] = z["overview"]
+            season_cands.append(i)
     except urllib.error.HTTPError as e:
         print(f"TMDB error {e.code}: {e.read()[:300]!r}")
         return 1
-    items = []
-    for kind, group in (("movie", movies), ("tv", series)):
-        for x in group:
-            try:
-                items.append(facts(kind, details(kind, x["id"])))
-            except Exception as ex:
-                problems.append(f"TMDB details failed for {x.get('title') or x.get('name')}: {ex}")
-    items = [i for i in items if is_new(i, today)]
-    ratings, err = imdb_ratings({i["imdb_id"] for i in items if i["imdb_id"]})
+
+    ratings, err = imdb_ratings({i["imdb_id"] for i in films + series + season_cands if i["imdb_id"]})
     if err:
-        problems.append(err)
-    for i in items:
+        problems.append(err + "; new seasons skipped this week (their 8.0 rating could not be checked)")
+    for i in films + series + season_cands:
         i["imdb"] = ratings.get(i["imdb_id"])
-    movies = rank([i for i in items if i["kind"] == "movie"], today)   # films first, then series
-    series = rank([i for i in items if i["kind"] == "tv"], today)
-    print(f"{len(movies)} films, {len(series)} series")
+    seasons = sorted((i for i in season_cands if i["imdb"] and i["imdb"][0] >= SEASON_MIN_IMDB
+                      and i["imdb"][1] >= MIN_VOTES), key=lambda i: -i["imdb"][0])[:MAX_SEASONS]
+    movies = rank(films)                                     # films first, then series
+    series = rank(series + seasons)
+    items = movies + series
+    print(f"{len(movies)} film entries, {len(series)} series ({len(seasons)} new seasons)")
     if DRY:
-        for i in movies + series:
-            print(f"  {i['kind']:5} {window_event(i, today)}  {i['title']}  | " + " | ".join(f"{k}: {v}" for k, v in lines(i)))
+        for i in items:
+            r = f"IMDb {i['imdb'][0]:.1f} ({fvotes(i['imdb'][1])})" if i["imdb"] else "no IMDb"
+            print(f"  {i['label']:30} {i['event_date']}  {name(i)}  | {r}")
         return 0
 
     extra, err, model = enrich(items) if items else ({}, None, None)
@@ -320,7 +393,7 @@ def main() -> int:
         seen[i["key"]] = day
     keep = (today - timedelta(days=180)).isoformat()
     STATE.write_text(json.dumps({k: v for k, v in seen.items() if v >= keep}, indent=1, sort_keys=True))
-    print(f"Sent: {subject}")
+    print(f"Published: {subject}")
     return 0
 
 

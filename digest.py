@@ -158,8 +158,36 @@ def durations(ids: list[str]) -> tuple[dict[str, int], str | None]:
     return out, None
 
 
+def api_videos(channel_id: str) -> list[dict] | None:
+    """Latest long-form uploads via the official YouTube Data API (1 quota unit per channel).
+    YouTube often answers the RSS feeds with 503 when called from GitHub's servers; the API is not
+    affected. Returns None if the API can't be used for this channel, so the caller falls back to RSS."""
+    key = os.getenv("YOUTUBE_API_KEY")
+    if not key:
+        return None
+    url = ("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&maxResults=15"
+           f"&playlistId=UULF{channel_id[2:]}&key={key}")
+    try:
+        data = json.loads(http_get(url, tries=2))
+    except Exception as e:                                  # message never contains the URL/key
+        print(f"  API failed for {channel_id} ({e}); using RSS")
+        return None
+    out = []
+    for it in data.get("items", []):
+        c, sn = it.get("contentDetails", {}), it.get("snippet", {})
+        if not c.get("videoId") or not c.get("videoPublishedAt"):
+            continue                                        # private or deleted video
+        out.append({"id": c["videoId"], "title": sn.get("title", ""),
+                    "author": sn.get("videoOwnerChannelTitle") or sn.get("channelTitle", ""),
+                    "published": datetime.fromisoformat(c["videoPublishedAt"].replace("Z", "+00:00"))})
+    return out
+
+
 def channel_videos(channel_id: str) -> list[dict]:
-    # UULF = long-form uploads only: no Shorts, no livestreams. All 15 latest entries are used.
+    # UULF = long-form uploads only: no Shorts, no livestreams. API first, RSS as backup.
+    vids = api_videos(channel_id)
+    if vids is not None:
+        return vids
     try:
         return parse_feed(http_get(f"https://www.youtube.com/feeds/videos.xml?playlist_id=UULF{channel_id[2:]}"))
     except urllib.error.HTTPError as e:
@@ -389,7 +417,9 @@ def prepare(state: dict) -> int:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=LOOKBACK_HOURS)
     channels = read_channels()
-    try:  # preflight: fail fast with a clear message if YouTube is unreachable
+    try:  # preflight (RSS only): fail fast with a clear message if YouTube is unreachable
+        if os.getenv("YOUTUBE_API_KEY"):
+            raise urllib.error.HTTPError("", 200, "API used, RSS only as backup", {}, None)
         urllib.request.urlopen(urllib.request.Request(
             f"https://www.youtube.com/feeds/videos.xml?channel_id={channels[0]}", headers=UA), timeout=15).close()
     except urllib.error.HTTPError:
@@ -551,4 +581,10 @@ def send(state: dict) -> int:
 if __name__ == "__main__":
     mode = next((a for a in ARGS if a in ("prepare", "send", "all")), "all")
     st = load_state()
+    if "--redo" in ARGS:                                    # manual exception: rebuild today's digest
+        day = datetime.now(timezone.utc).date().isoformat()
+        st["done"] = {k: d for k, d in st["done"].items() if d != day}
+        st.pop("prepared", None)
+        st.pop("sent", None)
+        print(f"Redo: today's digest is rebuilt from scratch")
     sys.exit(prepare(st) if mode == "prepare" or DRY_RUN else send(st))

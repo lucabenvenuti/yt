@@ -9,6 +9,11 @@ on:
     - cron: "35 5 * * *"   # release (summer)
     - cron: "35 6 * * *"   # release (winter)
   workflow_dispatch:       # manual run: prepare (if needed) and release immediately
+    inputs:
+      redo:
+        description: "Rebuild today's digest from scratch"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency: digest        # never two runs at once (protects state.json)
@@ -30,11 +35,12 @@ jobs:
           GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}   # optional; default in digest.py
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}   # optional; falls back to GEMINI_API_KEY
           SCHEDULE: ${{ github.event.schedule }}
+          REDO: ${{ inputs.redo }}
         run: |
           case "$SCHEDULE" in
             "0 4 * * *"|"0 5 * * *") python -u digest.py prepare --not-before 05:30 ;;
             "35 5 * * *"|"35 6 * * *") python -u digest.py send --at 08:00 ;;
-            *) python -u digest.py ;;
+            *) python -u digest.py $([ "$REDO" = "true" ] && echo --redo) ;;
           esac
       - name: Record failure for the feed
         if: failure() && github.event.schedule != '0 4 * * *' && github.event.schedule != '0 5 * * *'   # not the 06:00 run: 08:00 retries it

@@ -1,12 +1,12 @@
 # One channel per line: URL or channel ID. Text after # is ignored.
 # Lines starting with # are disabled.
 
-https://www.youtube.com/channel/UCqNkn5PNeSqbQTAR5RP-L-Q  # (new, not in old app)
-https://www.youtube.com/channel/UCU-Codt5LK5gnVZRq-RZe0Q  # (new, not in old app)
-https://www.youtube.com/channel/UCWOA1ZGywLbqmigxE4Qlvuw  # (new, not in old app)
-https://www.youtube.com/channel/UCDv9DcZo94pmzokERnV5nIQ  # (new, not in old app)
-https://www.youtube.com/channel/UCw3fku0sH3qA3c3pZeJwdAw  # (new, not in old app)
-https://www.youtube.com/channel/UCby98j8XsERQGbtM3tVzuAQ  # (new, not in old app)
+https://www.youtube.com/channel/UCqNkn5PNeSqbQTAR5RP-L-Q  # Andy Cooks
+https://www.youtube.com/channel/UCU-Codt5LK5gnVZRq-RZe0Q  # The Roman Empire With Indy Neidell
+https://www.youtube.com/channel/UCWOA1ZGywLbqmigxE4Qlvuw  # Netflix
+https://www.youtube.com/channel/UCDv9DcZo94pmzokERnV5nIQ  # Bernardo Cumbo
+https://www.youtube.com/channel/UCw3fku0sH3qA3c3pZeJwdAw  # Daily Mail World
+https://www.youtube.com/channel/UCby98j8XsERQGbtM3tVzuAQ  # Andrea Lorenzon
 https://www.youtube.com/channel/UCcmf5mgpn84eiCPHlm0HRlA  # Franchino Er Criminale
 https://www.youtube.com/channel/UCZM5aON36Iw0o0ngTaQSWVA  # Will Media
 https://www.youtube.com/channel/UC9pjLoZGrwLu9KqKw9znE1A  # Pratt
@@ -42,4 +42,4 @@ https://www.youtube.com/channel/UCqit4NtRDfdEHKX_zgmAwrg  # MorningBrew
 https://www.youtube.com/channel/UCS5PaGnSnFUnrjSc80XRnqw  # MarcelloAscani
 https://www.youtube.com/channel/UCFCEuCsyWP0YkP3CZ3Mr01Q  # PlainBagel
 https://www.youtube.com/channel/UCZ7keJV8Gj-6UbGgkOKs4uw  # FinancialHistorian
-https://www.youtube.com/channel/UC5tyWsPAMgdLxHS7evIzY9A  # (new, not in old app)
+https://www.youtube.com/channel/UC5tyWsPAMgdLxHS7evIzY9A  # Spazi Belli

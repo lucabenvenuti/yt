@@ -40,10 +40,13 @@ LOW_PRIORITY_DROP = re.compile(r"recap", re.I)
 MAX_ATTEMPTS = 3                                         # runs per video before giving up
 NEXT_RUN_HOURS = 26                                      # next daily run is ~24 h later (+2 h margin)
 PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minute
-# Model names come from the GEMINI_MODEL / GEMINI_FALLBACK_MODEL secrets; a missing or empty
-# secret falls back to the default here, so the digest never runs without a model.
+# Three models, tried in order: main, backup 1, backup 2. Names come from the secrets
+# GEMINI_MODEL, GEMINI_FALLBACK_MODEL and GEMINI_FALLBACK_MODEL_2; a missing or empty secret
+# uses the default here (no default for backup 2). Duplicates are tried only once.
 MODELS = list(dict.fromkeys(m.strip() for m in (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-                                                 os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-3.1-flash-lite") if m.strip()))
+                                                 os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-3.1-flash-lite",
+                                                 os.getenv("GEMINI_FALLBACK_MODEL_2") or "") if m.strip()))
+ROLE = lambda m: ("main", "backup 1", "backup 2")[MODELS.index(m)] if m in MODELS[:3] else "backup"
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
 PROMPT = (
     "Summarize this video in ENGLISH (even if it is spoken in Italian) in about 2,000 characters, "
@@ -242,7 +245,7 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
                 )
                 text = (r.text or "").strip()
                 if len(text) >= 300:
-                    print(f"  done with {'main' if model == MODELS[0] else 'backup'} model")
+                    print(f"  done with {ROLE(model)} model")
                     return text, None, model
                 last = f"{model}: empty/short response"
                 break                                       # try next model

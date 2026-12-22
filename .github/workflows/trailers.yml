@@ -23,6 +23,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}                     # optional; default in digest.py
           GEMINI_FALLBACK_MODEL: ${{ secrets.GEMINI_FALLBACK_MODEL }}   # optional; default in digest.py
+          GEMINI_FALLBACK_MODEL_2: ${{ secrets.GEMINI_FALLBACK_MODEL_2 }}   # optional; no default
         run: python -u trailers.py
       - name: Record failure for the feed
         if: failure()

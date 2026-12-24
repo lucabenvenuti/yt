@@ -148,9 +148,8 @@ def enrich(items: list) -> tuple[dict, str | None]:
     for model in d.MODELS:
         for attempt in range(2):
             try:
-                r = client.models.generate_content(
-                    model=model, contents=PROMPT + json.dumps(payload, ensure_ascii=False),
-                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.3))
+                r = d.generate(client, model, PROMPT + json.dumps(payload, ensure_ascii=False),
+                               response_mime_type="application/json", temperature=0.3)
                 return json.loads(r.text), None, model
             except Exception as e:
                 last = f"{model}: {e}"
@@ -250,8 +249,9 @@ def render(day: str, movies: list, series: list, extra: dict, problems: list,
                          + d.md_to_html("\n".join(f"- {p}" for p in problems)) + "</div>"))
         text += ["PROBLEMS"] + [f"- {p}" for p in problems]
     if model:
-        parts.append(f'<p style="{ST["muted"]}">Plots and first impressions written by {e(model)}.</p>')
-        text.append(f"Plots and first impressions written by {model}.")
+        note = f"Plots and first impressions written by {model} ({d.thinking_note(model)})."
+        parts.append(f'<p style="{ST["muted"]}">{e(note)}</p>')
+        text.append(note)
     parts.append(f'<p style="{ST["muted"]}">Data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>')
     page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{e(subject)}</title></head><body style="{ST["body"]}"><div style="{ST["wrap"]}">{"".join(parts)}</div></body></html>')

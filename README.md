@@ -77,3 +77,7 @@ Run workflow → tick "Rebuild today's digest from scratch".
 Weekly films & series: films already out in the past 7 days (USA or Italy) appear once when first out
 in cinemas or digitally and once more when first out on DVD/Blu-ray (25 entries max). Brand-new
 series (15 max) plus up to 5 new seasons of series rated 8.0+ on IMDb.
+
+Thinking level: main and backup 1 use thinking level "high" (change with a `GEMINI_THINKING` secret:
+minimal, low, medium, high); backup 2 keeps its default. A model that rejects the setting keeps its
+default. The line at the bottom of each issue shows the level used and the thinking tokens.

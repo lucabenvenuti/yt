@@ -223,6 +223,54 @@ def read_channels() -> list[str]:
 
 # ---------- summarization ----------
 EXHAUSTED: set[str] = set()                                 # models whose daily quota ran out this run
+# Thinking level for main and backup 1 (backup 2 keeps its own default). If a model rejects the
+# setting, the request is repeated without it and the model keeps its default for the rest of the run.
+THINKING = (os.getenv("GEMINI_THINKING") or "high").strip().upper()
+NO_THINKING: set[str] = set()                               # models that rejected the thinking setting
+THOUGHTS: dict[str, int] = {}                               # thinking tokens used per model this run
+
+
+def thinking_for(model: str) -> str | None:
+    return THINKING if model in MODELS[:2] and model not in NO_THINKING else None
+
+
+def ktok(n: float) -> str:
+    return f"{n / 1000:.1f}k" if n >= 1000 else str(round(n))
+
+
+def thinking_note(model: str, n: int = 1) -> str:
+    """e.g. 'thinking high, ~2.3k thinking tokens per video' for the line at the bottom of an issue."""
+    if model in MODELS[:2] and model in NO_THINKING:
+        level = f"thinking {THINKING.lower()} not supported, model default"
+    elif thinking_for(model):
+        level = f"thinking {THINKING.lower()}"
+    else:
+        level = "thinking: model default"
+    t = THOUGHTS.get(model, 0)
+    used = "no thinking tokens" if not t else f"~{ktok(t / max(n, 1))} thinking tokens" + (" per video" if n > 1 else "")
+    return f"{level}, {used}"
+
+
+def generate(client, model: str, contents, **cfg):
+    """generate_content with the thinking level applied to main and backup 1."""
+    from google.genai import errors, types
+    level = thinking_for(model)
+    try:
+        conf = types.GenerateContentConfig(**cfg, **({"thinking_config": types.ThinkingConfig(thinking_level=level)}
+                                                     if level else {}))
+    except Exception:                                       # library too old for thinking levels
+        NO_THINKING.add(model)
+        level, conf = None, types.GenerateContentConfig(**cfg)
+    try:
+        r = client.models.generate_content(model=model, contents=contents, config=conf)
+    except errors.ClientError as e:
+        if not (level and e.code == 400):
+            raise
+        r = client.models.generate_content(model=model, contents=contents, config=types.GenerateContentConfig(**cfg))
+        NO_THINKING.add(model)                              # worked without it: the setting was the problem
+        print(f"  {ROLE(model)} model rejected thinking level {level}; using its default")
+    THOUGHTS[model] = THOUGHTS.get(model, 0) + (getattr(r.usage_metadata, "thoughts_token_count", 0) or 0)
+    return r
 
 def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
     """Returns (summary, error, model used). Never raises."""
@@ -234,18 +282,14 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
             continue
         for attempt in range(3):
             try:
-                r = client.models.generate_content(
-                    model=model,
-                    contents=types.Content(parts=[
+                before = THOUGHTS.get(model, 0)
+                r = generate(client, model, types.Content(parts=[
                         types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}")),
                         types.Part(text=PROMPT),
-                    ]),
-                    config=types.GenerateContentConfig(
-                        media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW, temperature=0.2),
-                )
+                    ]), media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW, temperature=0.2)
                 text = (r.text or "").strip()
                 if len(text) >= 300:
-                    print(f"  done with {ROLE(model)} model")
+                    print(f"  done with {ROLE(model)} model ({ktok(THOUGHTS.get(model, 0) - before)} thinking tokens)")
                     return text, None, model
                 last = f"{model}: empty/short response"
                 break                                       # try next model
@@ -357,7 +401,7 @@ def render(day: str, summaries: list, long: list, problems: list, dropped: list 
     if problems:
         md.append("### Problems\n" + "\n".join(f"- {p}" for p in problems) + "\n")
     # e.g. "Models: 12/13 videos with gemini-3.5-flash-lite · 1/13 with gemini-3.1-flash-lite"
-    models_line = ("Models: " + " · ".join(f"{n}/{len(summaries)} videos with {m}"
+    models_line = ("Models: " + " · ".join(f"{n}/{len(summaries)} videos with {m} ({thinking_note(m, n)})"
                                             for m, n in sorted((used or {}).items(), key=lambda x: -x[1]))
                    if summaries and used else "")
     if models_line:

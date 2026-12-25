@@ -382,6 +382,9 @@ def main() -> int:
         return 0
 
     extra, err, model = enrich(items) if items else ({}, None, None)
+    if d.FAILURES:
+        problems.append("Gemini errors (backups took over where possible): " + "; ".join(
+            f"{d.ROLE(m)} {m}: {r} ×{n}" for (m, r), n in d.FAILURES.items()))
     if err:
         problems.append(f"Short plots/verdicts unavailable, showing TMDB plots ({err})")
     day = today.isoformat()

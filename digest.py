@@ -40,13 +40,14 @@ LOW_PRIORITY_DROP = re.compile(r"recap", re.I)
 MAX_ATTEMPTS = 3                                         # runs per video before giving up
 NEXT_RUN_HOURS = 26                                      # next daily run is ~24 h later (+2 h margin)
 PAUSE_SECONDS = int(os.getenv("PAUSE_SECONDS", "60"))    # free tier tokens/minute
-# Three models, tried in order: main, backup 1, backup 2. Names come from the secrets
-# GEMINI_MODEL, GEMINI_FALLBACK_MODEL and GEMINI_FALLBACK_MODEL_2; a missing or empty secret
-# uses the default here (no default for backup 2). Duplicates are tried only once.
+# Up to four models, tried in order: main, backup 1, backup 2, backup 3. Names come from the secrets
+# GEMINI_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_FALLBACK_MODEL_2 and GEMINI_FALLBACK_MODEL_3; a missing
+# or empty secret uses the default here (no default for backups 2 and 3). Duplicates are tried once.
 MODELS = list(dict.fromkeys(m.strip() for m in (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
                                                  os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-3.1-flash-lite",
-                                                 os.getenv("GEMINI_FALLBACK_MODEL_2") or "") if m.strip()))
-ROLE = lambda m: ("main", "backup 1", "backup 2")[MODELS.index(m)] if m in MODELS[:3] else "backup"
+                                                 os.getenv("GEMINI_FALLBACK_MODEL_2") or "",
+                                                 os.getenv("GEMINI_FALLBACK_MODEL_3") or "") if m.strip()))
+ROLE = lambda m: ("main", "backup 1", "backup 2", "backup 3")[MODELS.index(m)] if m in MODELS[:4] else "backup"
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
 PROMPT = (
     "Summarize this video in ENGLISH (even if it is spoken in Italian) in about 2,000 characters, "
@@ -223,15 +224,25 @@ def read_channels() -> list[str]:
 
 # ---------- summarization ----------
 EXHAUSTED: set[str] = set()                                 # models whose daily quota ran out this run
-# Thinking level for main and backup 1 (backup 2 keeps its own default). If a model rejects the
-# setting, the request is repeated without it and the model keeps its default for the rest of the run.
+# Thinking level for every model except the last one (the safety net keeps its own default). If a model
+# rejects the setting, the request is repeated without it and the model keeps its default for the run.
 THINKING = (os.getenv("GEMINI_THINKING") or "high").strip().upper()
 NO_THINKING: set[str] = set()                               # models that rejected the thinking setting
 THOUGHTS: dict[str, int] = {}                               # thinking tokens used per model this run
+FAILURES: dict[tuple[str, str], int] = {}                   # (model, reason) -> failed attempts this run
+THINKERS = MODELS[:-1] if len(MODELS) > 1 else MODELS       # models that get the thinking level
+
+
+def failed_attempt(model: str, reason: str, vid: str) -> str:
+    """Logs one failed Gemini attempt; returns the short reason used in 'Problems'."""
+    reason = " ".join(str(reason).split())[:140]
+    FAILURES[(model, reason)] = FAILURES.get((model, reason), 0) + 1
+    print(f"  {ROLE(model)} model failed for {vid}: {reason}")
+    return reason
 
 
 def thinking_for(model: str) -> str | None:
-    return THINKING if model in MODELS[:2] and model not in NO_THINKING else None
+    return THINKING if model in THINKERS and model not in NO_THINKING else None
 
 
 def ktok(n: float) -> str:
@@ -240,7 +251,7 @@ def ktok(n: float) -> str:
 
 def thinking_note(model: str, n: int = 1) -> str:
     """e.g. 'thinking high, ~2.3k thinking tokens per video' for the line at the bottom of an issue."""
-    if model in MODELS[:2] and model in NO_THINKING:
+    if model in THINKERS and model in NO_THINKING:
         level = f"thinking {THINKING.lower()} not supported, model default"
     elif thinking_for(model):
         level = f"thinking {THINKING.lower()}"
@@ -292,9 +303,11 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
                     print(f"  done with {ROLE(model)} model ({ktok(THOUGHTS.get(model, 0) - before)} thinking tokens)")
                     return text, None, model
                 last = f"{model}: empty/short response"
+                failed_attempt(model, "empty or too short response", vid)
                 break                                       # try next model
             except errors.ClientError as e:                 # 4xx
                 last = f"{model}: {e.code} {e.message}"
+                failed_attempt(model, f"{e.code} {e.message}", vid)
                 if e.code == 429:
                     if "day" in str(e.message).lower():     # daily quota used up -> skip model for this run
                         EXHAUSTED.add(model)
@@ -306,9 +319,11 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
                 return None, last, None                     # private/removed/too long
             except errors.ServerError as e:                 # 5xx overloaded
                 last = f"{model}: {e.code} {e.message}"
+                failed_attempt(model, f"{e.code} {e.message}", vid)
                 time.sleep(30 * (attempt + 1))
             except Exception as e:                          # network, timeout
                 last = f"{model}: {e}"
+                failed_attempt(model, f"{type(e).__name__}: {e}" if str(e) else type(e).__name__, vid)
                 time.sleep(30)
     return None, last, None
 
@@ -564,6 +579,10 @@ def prepare(state: dict) -> int:
     for v in long + dropped:
         done[v["id"]] = now.date().isoformat()              # listed once, never summarized
 
+    if FAILURES:                                            # why models failed (backups took over)
+        problems.append("Gemini errors this run (backups took over where possible): " + "; ".join(
+            f"{ROLE(m)} {m}: {r} ×{n}" for (m, r), n in sorted(FAILURES.items(), key=lambda x: MODELS.index(x[0][0])
+                                                                if x[0][0] in MODELS else 9)))
     subject, text, plain, page = render(day, summaries, long, problems, dropped, used)
     DIGESTS.mkdir(exist_ok=True)
     (DIGESTS / f"{day}.md").write_text(text)

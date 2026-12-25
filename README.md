@@ -1,6 +1,6 @@
 # yt-digest
 
-Every morning at 06:00 (Berlin): find new long-form videos from `channels.txt` → Gemini summarizes each one in English → saved as `digests/YYYY-MM-DD.html` + `.md`.
+Every morning at 05:00 (Berlin): find new long-form videos from `channels.txt` → Gemini summarizes each one in English → saved as `digests/YYYY-MM-DD.html` + `.md`.
 At 08:00 it is published as one item in the RSS feed (email is switched off). Videos longer than 45 minutes are listed with their link, not summarized.
 Netflix: only trailers, teasers, first looks, clips and sneak peeks, always summarized last.
 A manual **Run workflow** prepares (if needed) and sends immediately.
@@ -25,9 +25,9 @@ cp .env.example .env    # fill in the 3 values
 .venv/bin/python digest.py             # full run
 ```
 
-To prepare at 06:00 and send at 08:00 daily, run `crontab -e` and add this line (replace the path):
+To prepare at 05:00 and send at 08:00 daily, run `crontab -e` and add this line (replace the path):
 ```
-0 6 * * * cd /path/to/yt-digest && .venv/bin/python digest.py prepare >> digest.log 2>&1
+0 5 * * * cd /path/to/yt-digest && .venv/bin/python digest.py prepare >> digest.log 2>&1
 55 7 * * * cd /path/to/yt-digest && .venv/bin/python digest.py send --at 08:00 >> digest.log 2>&1
 ```
 Cron skips the run if the Mac is asleep at that time.

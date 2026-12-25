@@ -1,11 +1,11 @@
 name: YouTube digest
 # Cron is in UTC, so each step has a winter and a summer entry; the script skips the wrong one.
-#   prepare at 06:00 Berlin : 05:00 UTC (winter) / 04:00 UTC (summer)
+#   prepare at 05:00 Berlin : 04:00 UTC (winter) / 03:00 UTC (summer)
 #   release at 08:00 Berlin : the job starts ~25 min early, waits until 08:00, then the RSS feed is rebuilt
 on:
   schedule:
-    - cron: "0 4 * * *"    # prepare (summer)
-    - cron: "0 5 * * *"    # prepare (winter)
+    - cron: "0 3 * * *"    # prepare (summer)
+    - cron: "0 4 * * *"    # prepare (winter)
     - cron: "35 5 * * *"   # release (summer)
     - cron: "35 6 * * *"   # release (winter)
   workflow_dispatch:       # manual run: prepare (if needed) and release immediately
@@ -41,12 +41,12 @@ jobs:
           REDO: ${{ inputs.redo }}
         run: |
           case "$SCHEDULE" in
-            "0 4 * * *"|"0 5 * * *") python -u digest.py prepare --not-before 05:30 ;;
+            "0 3 * * *"|"0 4 * * *") python -u digest.py prepare --not-before 04:30 ;;
             "35 5 * * *"|"35 6 * * *") python -u digest.py send --at 08:00 ;;
             *) python -u digest.py $([ "$REDO" = "true" ] && echo --redo) ;;
           esac
       - name: Record failure for the feed
-        if: failure() && github.event.schedule != '0 4 * * *' && github.event.schedule != '0 5 * * *'   # not the 06:00 run: 08:00 retries it
+        if: failure() && github.event.schedule != '0 3 * * *' && github.event.schedule != '0 4 * * *'   # not the 05:00 run: 08:00 retries it
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

@@ -37,6 +37,8 @@ jobs:
           GEMINI_FALLBACK_MODEL_3: ${{ secrets.GEMINI_FALLBACK_MODEL_3 }}   # optional; no default
           GEMINI_THINKING: ${{ secrets.GEMINI_THINKING }}               # optional; default high
           GEMINI_ATTEMPTS: ${{ secrets.GEMINI_ATTEMPTS }}               # optional; default 2
+          CHARACTERS_PER_SUMMARY: ${{ secrets.CHARACTERS_PER_SUMMARY }}
+          MAXIMUM_YOUTUBE_VIDEO_LENGTH: ${{ secrets.MAXIMUM_YOUTUBE_VIDEO_LENGTH }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}   # optional; falls back to GEMINI_API_KEY
           SCHEDULE: ${{ github.event.schedule }}
           REDO: ${{ inputs.redo }}

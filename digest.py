@@ -29,9 +29,28 @@ if (ROOT / ".env").exists():
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip().strip('"'))
 
+def setting(name: str, default, cast=int):
+    """Number from a secret/env var. Empty or invalid -> default. Accepts "8,0" for 8.0 and
+    "1.000" / "1,000" / "1 000" for 1000 (whole numbers ignore separators)."""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        if cast is int:
+            if re.fullmatch(r"\d+[.,]0", raw):             # "45.0" / "45,0" -> 45
+                raw = raw[:-2]
+            digits = re.sub(r"[ .,']", "", raw)             # "1.000" / "1,000" / "1 000" -> 1000
+            return int(digits)
+        return float(raw.replace(",", "."))
+    except ValueError:
+        print(f"Setting {name}={raw!r} is not a number; using {default}")
+        return default
+
+
 LOOKBACK_HOURS = int(os.getenv("LOOKBACK_HOURS", "48"))  # state.json dedups, so overlap is safe
 MAX_VIDEOS = int(os.getenv("MAX_VIDEOS", "20"))          # quota guard; extras wait for next run
-LONG_MINUTES = int(os.getenv("LONG_MINUTES", "45"))      # longer videos are listed, not summarized
+LONG_MINUTES = setting("MAXIMUM_YOUTUBE_VIDEO_LENGTH", 45)          # minutes; longer videos are only listed
+SUMMARY_CHARS = setting("CHARACTERS_PER_SUMMARY", 2000)           # circa: the prompt asks for "about" this
 # Low-priority channels: only videos whose title matches KEEP are used, and they always go
 # to the end of the queue (also when postponed), so a quota shortage cuts them first.
 LOW_PRIORITY = {"UCWOA1ZGywLbqmigxE4Qlvuw": "Netflix"}
@@ -50,7 +69,7 @@ MODELS = list(dict.fromkeys(m.strip() for m in (os.getenv("GEMINI_MODEL") or "ge
 ROLE = lambda m: ("main", "backup 1", "backup 2", "backup 3")[MODELS.index(m)] if m in MODELS[:4] else "backup"
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
 PROMPT = (
-    "Summarize this video in ENGLISH (even if it is spoken in Italian) in about 2,000 characters, "
+    f"Summarize this video in ENGLISH (even if it is spoken in Italian) in about {SUMMARY_CHARS:,} characters, "
     "formatted in Markdown. First line: the main thesis in one sentence, with no heading or label. "
     "Then the key points as a bulleted list ('- '), each starting with a short **bold label**, "
     "including concrete numbers, names, places and prices. If the video gives recommendations, "
@@ -301,7 +320,7 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
                         types.Part(text=PROMPT),
                     ]), media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW, temperature=0.2)
                 text = (r.text or "").strip()
-                if len(text) >= 300:
+                if len(text) >= min(300, SUMMARY_CHARS // 3):     # shorter = failed answer
                     print(f"  done with {ROLE(model)} model ({ktok(THOUGHTS.get(model, 0) - before)} thinking tokens)")
                     return text, None, model
                 last = f"{model}: empty/short response"

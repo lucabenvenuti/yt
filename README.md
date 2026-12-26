@@ -40,7 +40,10 @@ Cron skips the run if the Mac is asleep at that time.
 | `MAX_VIDEOS` | 20 | Most videos summarized per run. Any extra wait for the next run |
 | `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` / `GEMINI_FALLBACK_MODEL_2` / `GEMINI_FALLBACK_MODEL_3` | gemini-3.5-flash-lite / gemini-3.1-flash-lite / none / none | Main and up to three backups, tried in this order. The thinking level applies to all but the last |
 | `MAIL_TO` | `ICLOUD_USER` secret on GitHub | Who receives the email |
-| `LONG_MINUTES` | 45 | Videos longer than this are only listed |
+| `MAXIMUM_YOUTUBE_VIDEO_LENGTH` | 45 | Minutes; longer videos are only listed |
+| `CHARACTERS_PER_SUMMARY` | 2000 | Circa: Gemini is asked for about this many characters |
+| `TRAILER_MIN_VOTES` | 1000 | IMDb votes; weekly titles with fewer rank lower, new seasons need this many |
+| `TRAILER_SEASON_MIN_IMDB` | 8.0 | IMDb rating a series needs for its new season to appear (8.0 included) |
 
 ## Video lengths (YouTube Data API)
 

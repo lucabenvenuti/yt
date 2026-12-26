@@ -50,7 +50,9 @@ def setting(name: str, default, cast=int):
 LOOKBACK_HOURS = int(os.getenv("LOOKBACK_HOURS", "48"))  # state.json dedups, so overlap is safe
 MAX_VIDEOS = int(os.getenv("MAX_VIDEOS", "20"))          # quota guard; extras wait for next run
 LONG_MINUTES = setting("MAXIMUM_YOUTUBE_VIDEO_LENGTH", 45)          # minutes; longer videos are only listed
-SUMMARY_CHARS = setting("CHARACTERS_PER_SUMMARY", 2000)           # circa: the prompt asks for "about" this
+SUMMARY_CHARS = setting("CHARACTERS_PER_SUMMARY", 2000)           # circa, per 20 minutes of video
+SUMMARY_MINUTES = 20                                     # SUMMARY_CHARS is the target for this many minutes
+SUMMARY_MIN, SUMMARY_MAX = 400, 4500                     # bounds of the target, in characters
 # Low-priority channels: only videos whose title matches KEEP are used, and they always go
 # to the end of the queue (also when postponed), so a quota shortage cuts them first.
 LOW_PRIORITY = {"UCWOA1ZGywLbqmigxE4Qlvuw": "Netflix"}
@@ -68,8 +70,17 @@ MODELS = list(dict.fromkeys(m.strip() for m in (os.getenv("GEMINI_MODEL") or "ge
                                                  os.getenv("GEMINI_FALLBACK_MODEL_3") or "") if m.strip()))
 ROLE = lambda m: ("main", "backup 1", "backup 2", "backup 3")[MODELS.index(m)] if m in MODELS[:4] else "backup"
 TZ = ZoneInfo(os.getenv("DIGEST_TZ", "Europe/Berlin"))
-PROMPT = (
-    f"Summarize this video in ENGLISH (even if it is spoken in Italian) in about {SUMMARY_CHARS:,} characters, "
+def target_chars(seconds: int | None) -> int:
+    """Summary length scales with the video: SUMMARY_CHARS per SUMMARY_MINUTES, rounded to 100,
+    kept between SUMMARY_MIN and SUMMARY_MAX. Unknown length -> SUMMARY_CHARS."""
+    if not seconds:
+        return SUMMARY_CHARS
+    t = round(SUMMARY_CHARS * seconds / 60 / SUMMARY_MINUTES / 100) * 100
+    return max(SUMMARY_MIN, min(SUMMARY_MAX, t))
+
+
+PROMPT = lambda chars: (
+    f"Summarize this video in ENGLISH (even if it is spoken in Italian) in about {chars:,} characters, "
     "formatted in Markdown. First line: the main thesis in one sentence, with no heading or label. "
     "Then the key points as a bulleted list ('- '), each starting with a short **bold label**, "
     "including concrete numbers, names, places and prices. If the video gives recommendations, "
@@ -303,8 +314,9 @@ def generate(client, model: str, contents, **cfg):
     THOUGHTS[model] = THOUGHTS.get(model, 0) + (getattr(r.usage_metadata, "thoughts_token_count", 0) or 0)
     return r
 
-def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
-    """Returns (summary, error, model used). Never raises."""
+def summarize(client, vid: str, chars: int = 0) -> tuple[str | None, str | None, str | None]:
+    """Returns (summary, error, model used). Never raises. chars = target length (0 = default)."""
+    chars = chars or SUMMARY_CHARS
     from google.genai import errors, types
 
     last = "daily Gemini quota used up" if all(m in EXHAUSTED for m in MODELS) else "unknown error"
@@ -317,10 +329,10 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
                 before = THOUGHTS.get(model, 0)
                 r = generate(client, model, types.Content(parts=[
                         types.Part(file_data=types.FileData(file_uri=f"https://www.youtube.com/watch?v={vid}")),
-                        types.Part(text=PROMPT),
+                        types.Part(text=PROMPT(chars)),
                     ]), media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW, temperature=0.2)
                 text = (r.text or "").strip()
-                if len(text) >= min(300, SUMMARY_CHARS // 3):     # shorter = failed answer
+                if len(text) >= min(300, chars // 3):             # shorter = failed answer
                     print(f"  done with {ROLE(model)} model ({ktok(THOUGHTS.get(model, 0) - before)} thinking tokens)")
                     return text, None, model
                 last = f"{model}: empty/short response"
@@ -581,7 +593,9 @@ def prepare(state: dict) -> int:
         if i:
             time.sleep(PAUSE_SECONDS)
         print(f"Summarizing {v['id']} {v['title']}")
-        summary, err, model = summarize(client, v["id"])
+        chars = target_chars(v.get("seconds"))
+        print(f"  target ~{chars:,} characters")
+        summary, err, model = summarize(client, v["id"], chars)
         if summary:
             summaries.append((v, summary))
             used[model] = used.get(model, 0) + 1

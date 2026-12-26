@@ -1,89 +1,123 @@
 # yt-digest
 
-Every morning at 05:00 (Berlin): find new long-form videos from `channels.txt` → Gemini summarizes each one in English → saved as `digests/YYYY-MM-DD.html` + `.md`.
-At 08:00 it is published as one item in the RSS feed (email is switched off). Videos longer than 45 minutes are listed with their link, not summarized.
-Netflix: only trailers, teasers, first looks, clips and sneak peeks, always summarized last.
-A manual **Run workflow** prepares (if needed) and sends immediately.
+Two RSS feeds, built automatically on GitHub Actions and published on GitHub Pages:
 
-No transcripts, yt-dlp, cookies or Whisper.
-
-## Option A: GitHub (cloud, recommended)
-
-1. Get a Gemini API key at https://aistudio.google.com → *Get API key*.
-2. Get a Gmail app password at https://myaccount.google.com/apppasswords (2-step verification must be on).
-3. Create a **private** GitHub repo and upload this folder, including `.github/`.
-4. Go to **Settings → Secrets and variables → Actions** and add `GEMINI_API_KEY`, `GMAIL_USER` and `GMAIL_APP_PASSWORD`.
-5. Go to **Actions → YouTube digest → Run workflow** to test.
-
-## Option B: your Mac
-
-```bash
-cd yt-digest
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env    # fill in the 3 values
-.venv/bin/python digest.py --dry-run   # lists new videos, uses no Gemini quota
-.venv/bin/python digest.py             # full run
-```
-
-To prepare at 05:00 and send at 08:00 daily, run `crontab -e` and add this line (replace the path):
-```
-0 5 * * * cd /path/to/yt-digest && .venv/bin/python digest.py prepare >> digest.log 2>&1
-55 7 * * * cd /path/to/yt-digest && .venv/bin/python digest.py send --at 08:00 >> digest.log 2>&1
-```
-Cron skips the run if the Mac is asleep at that time.
-
-## Settings (environment variables, all optional)
-
-| Variable | Default | Meaning |
+| Feed | URL | When |
 |---|---|---|
-| `LOOKBACK_HOURS` | 48 | How far back to look for videos (duplicates are prevented by `state.json`) |
-| `MAX_VIDEOS` | 20 | Most videos summarized per run. Any extra wait for the next run |
-| `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL` / `GEMINI_FALLBACK_MODEL_2` / `GEMINI_FALLBACK_MODEL_3` | gemini-3.5-flash-lite / gemini-3.1-flash-lite / none / none | Main and up to three backups, tried in this order. The thinking level applies to all but the last |
-| `MAIL_TO` | `ICLOUD_USER` secret on GitHub | Who receives the email |
-| `MAXIMUM_YOUTUBE_VIDEO_LENGTH` | 45 | Minutes; longer videos are only listed |
-| `CHARACTERS_PER_SUMMARY` | 2000 | Circa: Gemini is asked for about this many characters |
-| `TRAILER_MIN_VOTES` | 1000 | IMDb votes; weekly titles with fewer rank lower, new seasons need this many |
-| `TRAILER_SEASON_MIN_IMDB` | 8.0 | IMDb rating a series needs for its new season to appear (8.0 included) |
+| **Daily YouTube digest**: English summaries of new videos from 42 channels | https://lucabenvenuti.github.io/yt/feed.xml | Every day, 08:00 Berlin |
+| **Weekly films & series**: films and series out this week in the USA and Italy | https://lucabenvenuti.github.io/yt/films.xml | Saturdays, ~09:00 Berlin |
 
-## Video lengths (YouTube Data API)
+Archive of every issue: https://lucabenvenuti.github.io/yt/. Read with NetNewsWire (iCloud account).
+Email delivery is switched off (since 30 Nov 2026); the code still sends email if `GMAIL_USER` is set.
 
-Videos longer than 45 minutes are detected with the free YouTube Data API v3.
-Enable it once for the Google project of your Gemini key:
-https://console.cloud.google.com/apis/library/youtube.googleapis.com → **Enable**.
-If you use a separate key, add it as the `YOUTUBE_API_KEY` secret.
+## Daily digest (`digest.py`, `.github/workflows/digest.yml`)
 
-## Weekly films & series (Saturdays 09:00 Berlin)
+**Schedule (Berlin time).** GitHub cron is UTC, so every step has a winter and a summer entry; the
+wrong-season one stops itself after a few seconds.
 
-`trailers.py` emails new and upcoming films and series (USA + Italy) with a short plot, cast,
-release dates, where to watch and a trailer link. Data comes from TMDB; no videos are processed.
-Needs a free TMDB key as the `TMDB_API_KEY` secret: https://www.themoviedb.org/settings/api
-Test locally without sending: `python trailers.py --dry-run`
+| Time | Step |
+|---|---|
+| 05:00 | `digest.py prepare`: find videos, summarize, save `digests/DATE.md` + `.html` |
+| ~07:35 → 08:00 | `digest.py send --at 08:00`: waits until 08:00, marks the day released |
+| 08:00 / 08:05 | `feed.py` rebuilds the site (after the send run, plus a backup run at 08:05) |
 
-## RSS feed
+**Finding videos**
+- Channels: `channels.txt` (URL + `# name`; lines starting with `#` are disabled).
+- New videos come from the **YouTube Data API** (`playlistItems`, playlist `UULF…` = long-form uploads only,
+  so no Shorts or livestreams; about 42 of 10,000 free units a day). The RSS feeds are only a backup:
+  YouTube often answers them with 503 when called from GitHub's servers.
+- Lookback 48 h; `state.json` prevents duplicates. Video lengths come from the API (`videos` endpoint).
+- Videos longer than `MAXIMUM_YOUTUBE_VIDEO_LENGTH` (45 min) are listed with their link, not summarized.
+- **Netflix** (`UCWOA1ZGywLbqmigxE4Qlvuw`): only titles with trailer / teaser / first look / clip / sneak peek,
+  no recaps; always summarized **last**, also when postponed, so a quota shortage cuts Netflix first.
+- At most 20 videos per run. Extra ones are postponed to the next run. If a video would be too old for
+  tomorrow's 48 h window (older than ~22 h), it goes in the **"⏭ Skipped for good"** box with its link instead.
 
-Every daily digest is also published as one RSS item per day (same HTML as the email):
-https://lucabenvenuti.github.io/yt/feed.xml — built by `feed.py` and `.github/workflows/feed.yml` (GitHub Pages).
-The weekly films & series email is published the same way, one item per Saturday:
-https://lucabenvenuti.github.io/yt/films.xml
+**Summaries**
+- Gemini watches the YouTube video itself (no transcripts, no yt-dlp, no cookies), at low media resolution.
+- Length scales with the video: `CHARACTERS_PER_SUMMARY` (2,000) per **20 minutes**, rounded to 100, kept
+  between **400 and 4,500** (hard-coded). Unknown length → 2,000. Answers under min(300, target/3) count as failed.
+- Format: thesis line, bulleted key points with bold labels, optional "Recommendations". Always English.
+- Models: tried in order main → backup 1 → backup 2 → backup 3. Each model gets `GEMINI_ATTEMPTS` tries per
+  video (30 s apart), then the next one takes over. A model whose daily quota runs out is skipped for the rest of
+  the run. Thinking level `GEMINI_THINKING` applies to every model except the last (the safety net); a model that
+  rejects it is retried without it.
+- A video no model could do is retried on the next 3 runs (or listed in "Skipped for good" if too old).
 
-If a daily or weekly run fails, the feed shows a "⚠️ … run failed" item with a link to the run log
-instead of silently missing that day. Publishing to GitHub Pages is retried up to 3 times.
+**Bottom of each issue:** "Problems" (feed errors by channel name, Gemini errors with reason and count) and the
+**Models** line, e.g. `Models: 3/8 videos with gemini-helium (thinking high, ~3.2k thinking tokens per video) · …`.
 
-Old issues stay online: the feeds keep the last 30 days (daily) and 120 days (weekly), but every
-issue's web page stays published and listed on https://lucabenvenuti.github.io/yt/, so links
-never break. All pages ask search engines not to index them.
+## Weekly films & series (`trailers.py`, `.github/workflows/trailers.yml`)
 
-New videos are found with the YouTube Data API (`YOUTUBE_API_KEY`, about 45 of 10,000 free units a day);
-the RSS feeds are only used as a backup. To rebuild today's digest by hand: Actions → YouTube digest →
-Run workflow → tick "Rebuild today's digest from scratch".
+Data from TMDB (free key) + IMDb ratings from IMDb's free daily dataset. One Gemini request per week writes a
+short English plot and a "First impression" line per title.
+- **Films**: out in the past 7 days in the USA or Italy, once at the first cinema/digital release and once more
+  at the first DVD/Blu-ray release (both count toward 25 entries). No reissues of films older than a year.
+- **Series**: brand-new series premiering in the past 7 or next 7 days (15 max), plus new seasons out this week
+  of series rated ≥ `TRAILER_SEASON_MIN_IMDB` (8.0) with ≥ `TRAILER_MIN_VOTES` (1,000) votes (5 max, extra).
+- Order: films first, then series. Within each: ≥ 1,000 IMDb votes by rating, then fewer votes by rating, then
+  unrated by release date. "In this issue" box at the top, same order, no links.
+- `trailers_state.json` stores what was shown (180 days), per release: `movie:ID:release`, `movie:ID:disc`,
+  `tv:ID`, `tv:ID:sN`.
 
-Weekly films & series: films already out in the past 7 days (USA or Italy) appear once when first out
-in cinemas or digitally and once more when first out on DVD/Blu-ray (25 entries max). Brand-new
-series (15 max) plus up to 5 new seasons of series rated 8.0+ on IMDb.
+## Feeds and site (`feed.py`, `.github/workflows/feed.yml`)
 
-Thinking level: main and backup 1 use thinking level "high" (change with a `GEMINI_THINKING` secret:
-minimal, low, medium, high); backup 2 keeps its default. A model that rejects the setting keeps its
-default. The line at the bottom of each issue shows the level used and the thinking tokens.
+- Built into `site/` and deployed to GitHub Pages; deployment is retried up to 3 times.
+- Daily items appear from 08:00, weekly from 09:00. Feeds keep 30 days (daily) / 120 days (weekly); every
+  issue's page stays online forever and is listed on the index. All pages are `noindex`.
+- A run that fails without a digest writes `DATE.failed` (run-log link); the feed then shows a
+  "⚠️ … run failed" item. (The 05:00 run doesn't write it, since 08:00 retries.)
 
-Each model gets 2 attempts per video (30 s apart), then the next model takes over. Change with a
-`GEMINI_ATTEMPTS` secret.
+## GitHub secrets
+
+Keys (never in the repo): `GEMINI_API_KEY`, `YOUTUBE_API_KEY` (YouTube Data API v3 only), `TMDB_API_KEY`.
+
+Settings — current values as set by the owner (GitHub can't show them; update this table when they change):
+
+| Secret | Current value | Code default if missing/empty | Meaning |
+|---|---|---|---|
+| `GEMINI_MODEL` | `gemini-helium` | gemini-3.5-flash-lite | Main model |
+| `GEMINI_FALLBACK_MODEL` | `gemini-4-hydrogen` | gemini-3.1-flash-lite | Backup 1 |
+| `GEMINI_FALLBACK_MODEL_2` | `gemini-3.8-flash` | none | Backup 2 |
+| `GEMINI_FALLBACK_MODEL_3` | `gemini-3.5-flash-lite` | none | Backup 3 (safety net, no thinking level) |
+| `GEMINI_THINKING` | `high` | high | minimal / low / medium / high |
+| `GEMINI_ATTEMPTS` | `1` (since 26 Dec) | 2 | Tries per model per video |
+| `CHARACTERS_PER_SUMMARY` | `2000` | 2000 | Circa, per 20 minutes of video |
+| `MAXIMUM_YOUTUBE_VIDEO_LENGTH` | `45` | 45 | Minutes |
+| `TRAILER_MIN_VOTES` | `1000` | 1000 | IMDb votes |
+| `TRAILER_SEASON_MIN_IMDB` | `8.0` | 8.0 | IMDb rating, inclusive |
+
+Numbers accept `8,0`, `1.000`, `1,000`; empty or invalid values use the default. Code-only defaults (not passed by
+the workflows): `LOOKBACK_HOURS` 48, `MAX_VIDEOS` 20, `PAUSE_SECONDS` 60, `TRAILER_MAX_MOVIES` 25,
+`TRAILER_MAX_SERIES` 15, `TRAILER_MAX_SEASONS` 5, `DIGEST_TZ` Europe/Berlin.
+
+Gemini free-tier limits seen on 22 Dec 2026 (requests/min · tokens/min · requests/day): 3.5 and 3.1 Flash Lite
+15 · 250K · 500; 3/3.6/3.8 Flash and 4 Hydrogen 5 · 250K · 20. Helium and Hydrogen are experimental and were
+often overloaded (503) in the mornings of 25–26 Dec.
+
+## Operating
+
+- **Manual run**: Actions → YouTube digest → Run workflow. It prepares (if needed) and **publishes immediately**.
+  Tick "Rebuild today's digest from scratch" to redo today (re-summarizes, uses Gemini quota).
+- **Don't use "Re-run"** on a failed run: it uses the old code. Use "Run workflow".
+- Test locally: `.venv/bin/python digest.py --dry-run` and `.venv/bin/python trailers.py --dry-run`
+  (list only, no Gemini, no publishing). Keys go in `.env` (see `.env.example`, never committed).
+- In GitHub logs, any text equal to a secret's value is masked: with `GEMINI_THINKING=high`, "high demand" shows
+  as "*** demand".
+
+## Notes for an assistant working on this repo
+
+- Local clone: `/Users/Shared/test/yt-digest` (Mac). Python with `google-genai` is in `.venv/`. `.env` holds the keys.
+- **This Mac blocks youtube.com in `/etc/hosts`** (on purpose): anything that fetches YouTube must run on GitHub
+  or be tested offline with fakes. TMDB, IMDb, Gemini and the YouTube *API* work from the Mac.
+- GitHub login is in the macOS keychain (`git credential fill` gives a token for the GitHub API: runs, logs,
+  secret names). Commit as `Luca Benvenuti <5907850+lucabenvenuti@users.noreply.github.com>`; never publish
+  personal email addresses (the repo is public). Always `git pull --rebase --autostash` before committing.
+- Ask before starting a workflow run (manual runs publish immediately) and before running anything that uses
+  Gemini quota. Commit and push only when asked. When adding a setting, also pass the secret in the workflow `env`.
+- Owner preferences: concise answers; for new ideas give pros/cons and ask questions first; RSS only (no email);
+  publishing stays at 08:00 (daily) and ~09:00 Saturday (weekly); free tiers only.
+- History in short: the original app (transcripts via yt-dlp) failed because YouTube blocks transcript fetching
+  from servers. Emails were replaced by RSS on 30 Nov. Discovery moved from RSS to the YouTube Data API on 22 Dec
+  after 35 of 42 feeds returned 503. The first digest (24 Nov) exists only as `.md`.
+- Postponed ideas: DVD/Blu-ray watchlist alerts, podcast summaries, news-site digests, "Out this week" re-listing.

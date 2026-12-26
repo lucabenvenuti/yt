@@ -230,7 +230,7 @@ THINKING = (os.getenv("GEMINI_THINKING") or "high").strip().upper()
 NO_THINKING: set[str] = set()                               # models that rejected the thinking setting
 THOUGHTS: dict[str, int] = {}                               # thinking tokens used per model this run
 FAILURES: dict[tuple[str, str], int] = {}                   # (model, reason) -> failed attempts this run
-MODEL_ATTEMPTS = int(os.getenv("GEMINI_ATTEMPTS", "2"))     # failures per model before moving to the next
+MODEL_ATTEMPTS = max(1, int(os.getenv("GEMINI_ATTEMPTS") or "2"))   # failures per model before the next one
 THINKERS = MODELS[:-1] if len(MODELS) > 1 else MODELS       # models that get the thinking level
 
 

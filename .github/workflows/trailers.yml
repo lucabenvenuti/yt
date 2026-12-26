@@ -26,6 +26,7 @@ jobs:
           GEMINI_FALLBACK_MODEL_2: ${{ secrets.GEMINI_FALLBACK_MODEL_2 }}   # optional; no default
           GEMINI_FALLBACK_MODEL_3: ${{ secrets.GEMINI_FALLBACK_MODEL_3 }}   # optional; no default
           GEMINI_THINKING: ${{ secrets.GEMINI_THINKING }}               # optional; default high
+          GEMINI_ATTEMPTS: ${{ secrets.GEMINI_ATTEMPTS }}               # optional; default 2
         run: python -u trailers.py
       - name: Record failure for the feed
         if: failure()

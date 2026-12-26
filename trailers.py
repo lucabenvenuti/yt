@@ -146,14 +146,16 @@ def enrich(items: list) -> tuple[dict, str | None]:
                | {"by": i["by"][1]} for i in items]
     last = None
     for model in d.MODELS:
-        for attempt in range(2):
+        for attempt in range(d.MODEL_ATTEMPTS):
             try:
                 r = d.generate(client, model, PROMPT + json.dumps(payload, ensure_ascii=False),
                                response_mime_type="application/json", temperature=0.3)
                 return json.loads(r.text), None, model
             except Exception as e:
                 last = f"{model}: {e}"
-                time.sleep(20)
+                d.failed_attempt(model, f"{getattr(e, 'code', '')} {getattr(e, 'message', '') or e}".strip(), "weekly")
+                if attempt < d.MODEL_ATTEMPTS - 1:
+                    time.sleep(20)
     return {}, last, None
 
 

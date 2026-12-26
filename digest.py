@@ -230,6 +230,7 @@ THINKING = (os.getenv("GEMINI_THINKING") or "high").strip().upper()
 NO_THINKING: set[str] = set()                               # models that rejected the thinking setting
 THOUGHTS: dict[str, int] = {}                               # thinking tokens used per model this run
 FAILURES: dict[tuple[str, str], int] = {}                   # (model, reason) -> failed attempts this run
+MODEL_ATTEMPTS = int(os.getenv("GEMINI_ATTEMPTS", "2"))     # failures per model before moving to the next
 THINKERS = MODELS[:-1] if len(MODELS) > 1 else MODELS       # models that get the thinking level
 
 
@@ -291,7 +292,8 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
     for model in MODELS:
         if model in EXHAUSTED:
             continue
-        for attempt in range(3):
+        for attempt in range(MODEL_ATTEMPTS):
+            final = attempt == MODEL_ATTEMPTS - 1           # no waiting before moving to the next model
             try:
                 before = THOUGHTS.get(model, 0)
                 r = generate(client, model, types.Content(parts=[
@@ -312,7 +314,8 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
                     if "day" in str(e.message).lower():     # daily quota used up -> skip model for this run
                         EXHAUSTED.add(model)
                         break
-                    time.sleep(65)                          # per-minute limit -> wait, retry
+                    if not final:
+                        time.sleep(65)                      # per-minute limit -> wait, retry
                     continue
                 if e.code in (400, 404):                    # unknown model / rejected -> try next model
                     break
@@ -320,11 +323,13 @@ def summarize(client, vid: str) -> tuple[str | None, str | None, str | None]:
             except errors.ServerError as e:                 # 5xx overloaded
                 last = f"{model}: {e.code} {e.message}"
                 failed_attempt(model, f"{e.code} {e.message}", vid)
-                time.sleep(30 * (attempt + 1))
+                if not final:
+                    time.sleep(30)
             except Exception as e:                          # network, timeout
                 last = f"{model}: {e}"
                 failed_attempt(model, f"{type(e).__name__}: {e}" if str(e) else type(e).__name__, vid)
-                time.sleep(30)
+                if not final:
+                    time.sleep(30)
     return None, last, None
 
 

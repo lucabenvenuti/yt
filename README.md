@@ -4,7 +4,7 @@ Two RSS feeds, built automatically on GitHub Actions and published on GitHub Pag
 
 | Feed | URL | When |
 |---|---|---|
-| **Daily YouTube digest**: English summaries of new videos from 44 channels | https://lucabenvenuti.github.io/yt/feed.xml | Every day, 08:00 Berlin |
+| **Daily YouTube digest**: English summaries of new videos from 47 channels | https://lucabenvenuti.github.io/yt/feed.xml | Every day, 08:00 Berlin |
 | **Weekly films & series**: films and series out this week in the USA and Italy | https://lucabenvenuti.github.io/yt/films.xml | Saturdays, ~09:00 Berlin |
 
 Archive of every issue: https://lucabenvenuti.github.io/yt/. Read with NetNewsWire (iCloud account).
@@ -24,7 +24,7 @@ wrong-season one stops itself after a few seconds.
 **Finding videos**
 - Channels: `channels.txt` (URL + `# name`; lines starting with `#` are disabled).
 - New videos come from the **YouTube Data API** (`playlistItems`, playlist `UULF…` = long-form uploads only,
-  so no Shorts or livestreams; about 44 of 10,000 free units a day). The RSS feeds are only a backup:
+  so no Shorts or livestreams; about 47 of 10,000 free units a day). The RSS feeds are only a backup:
   YouTube often answers them with 503 when called from GitHub's servers.
 - Lookback 48 h; `state.json` prevents duplicates. Video lengths come from the API (`videos` endpoint).
 - Videos longer than `MAXIMUM_YOUTUBE_VIDEO_LENGTH` (45 min) are listed with their link, not summarized.
